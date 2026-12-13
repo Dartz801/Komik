@@ -129,6 +129,23 @@ object Net {
             .build()
     }
 
+    /** Klien untuk unduhan besar (ZIP): lewat Cronet (mesin Chrome) bila tersedia, tanpa batas waktu total. */
+    val downloadClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                val b = chain.request().newBuilder()
+                if (chain.request().header("User-Agent") == null) b.header("User-Agent", UA)
+                chain.proceed(b.build())
+            }
+            .addInterceptor { chain ->
+                val bridge = cronetBridge
+                if (bridge != null) bridge.intercept(chain) else chain.proceed(chain.request())
+            }
+            .build()
+    }
+
     /** Klien untuk mengukur kecepatan server: tanpa server cadangan, lewat Cronet bila tersedia. */
     val probeClient: OkHttpClient by lazy {
         OkHttpClient.Builder()

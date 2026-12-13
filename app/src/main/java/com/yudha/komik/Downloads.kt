@@ -37,10 +37,16 @@ object Downloads {
     }
 
     /** Progres yang sedang berjalan, untuk bar persen di layar. */
-    data class Status(val phase: String, val percent: Int, val bytes: Long = 0, val totalBytes: Long = 0) {
+    data class Status(
+        val phase: String, val percent: Int, val bytes: Long = 0, val totalBytes: Long = 0,
+        val speed: Long = 0 // byte per detik
+    ) {
         val text: String
-            get() = if (totalBytes > 0) "$phase $percent% (${mb(bytes)}/${mb(totalBytes)} MB)"
-            else if (bytes > 0) "$phase ${mb(bytes)} MB" else "$phase $percent%"
+            get() {
+                val spd = if (speed > 0) " · ${mb(speed)} MB/s" else ""
+                return if (totalBytes > 0) "$phase $percent% (${mb(bytes)}/${mb(totalBytes)} MB)$spd"
+                else if (bytes > 0) "$phase ${mb(bytes)} MB$spd" else "$phase $percent%"
+            }
     }
 
     private fun mb(b: Long) = String.format("%.1f", b / 1048576.0)
@@ -234,9 +240,7 @@ object Downloads {
         notifyChanged()
     }
 
-    private val zipClient by lazy {
-        Net.client.newBuilder().readTimeout(60, TimeUnit.SECONDS).callTimeout(0, TimeUnit.SECONDS).build()
-    }
+    private val zipClient get() = Net.downloadClient
     private val imageExt = setOf("jpg", "jpeg", "png", "gif", "webp")
 
     /** Unduh ZIP resmi dengan progres persen, ekstrak ke folder judul, lalu hapus ZIP-nya. */
@@ -264,9 +268,10 @@ object Downloads {
             val total = body.contentLength()
             var done = 0L
             var lastUi = 0L
+            val started = System.currentTimeMillis()
             body.byteStream().use { input ->
                 part.outputStream().use { out ->
-                    val buf = ByteArray(64 * 1024)
+                    val buf = ByteArray(256 * 1024)
                     while (true) {
                         coroutineContext.ensureActive()
                         val n = input.read(buf)
@@ -277,7 +282,8 @@ object Downloads {
                         if (now - lastUi > 300) {
                             lastUi = now
                             val pct = if (total > 0) (done * 100 / total).toInt() else 0
-                            status[id] = Status("Mengunduh ZIP", pct, done, total)
+                            val secs = ((now - started) / 1000.0).coerceAtLeast(0.5)
+                            status[id] = Status("Mengunduh ZIP", pct, done, total, (done / secs).toLong())
                             notifyChanged()
                         }
                     }
