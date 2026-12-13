@@ -231,7 +231,18 @@ class ReaderActivity : AppCompatActivity() {
         job?.cancel()
         job = lifecycleScope.launch {
             try {
-                val list = withContext(Dispatchers.IO) { src.pages(ch.url) }
+                val list = withContext(Dispatchers.IO) {
+                    // Galeri yang sudah diunduh dibaca dari memori HP (offline, tanpa menunggu)
+                    val gid = Downloads.idOf(ch.url)
+                    val local = if (gid != null) Downloads.localPages(gid) else emptyMap()
+                    val full = gid != null && Downloads.isComplete(gid)
+                    if (full) {
+                        local.toSortedMap().values.toList()
+                    } else {
+                        val remote = src.pages(ch.url)
+                        remote.mapIndexed { i, u -> local[i] ?: u }
+                    }
+                }
                 pages.set(list)
                 rv.scrollToPosition(first.coerceIn(0, maxOf(0, list.size - 1)))
                 rv.post { updateInfo() }

@@ -29,7 +29,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var progress: ProgressBar
     private lateinit var message: TextView
     private lateinit var tabs: TabLayout
-    private var tab = 0 // 0 = Terbaru, 1 = Favorit (di HP), 2 = Riwayat, 3 = Bookmark situs (akun)
+    private var tab = 0 // 0 = Terbaru, 1 = Favorit (di HP), 2 = Riwayat, 3 = Unduhan (offline), 4 = Bookmark situs (akun)
     private var query: String? = null
     private var page = 1
     private var loading = false
@@ -50,6 +50,19 @@ class MainActivity : AppCompatActivity() {
         }
 
         adapter = ComicAdapter(onLongClick = { c ->
+            if (tab == 3) {
+                val gid = Downloads.idOf(c.url)
+                if (gid != null) {
+                    AlertDialog.Builder(this)
+                        .setMessage("Hapus unduhan ini dari HP?")
+                        .setPositiveButton("Hapus") { _, _ ->
+                            Downloads.delete(gid)
+                            load(true)
+                        }
+                        .setNegativeButton("Batal", null)
+                        .show()
+                }
+            }
             if (tab == 2) {
                 AlertDialog.Builder(this)
                     .setMessage("Hapus \"${c.title}\" dari riwayat?")
@@ -61,6 +74,18 @@ class MainActivity : AppCompatActivity() {
                     .show()
             }
         }) { c ->
+            val gid = Downloads.idOf(c.url)
+            val dl = gid?.let { Downloads.item(it) }
+            if (tab == 3 && dl != null) {
+                // Baca langsung dari unduhan (offline)
+                val comic = Comic(dl.title, dl.url, dl.cover)
+                Session.comicUrl = dl.url
+                Session.chapters = listOf(Chapter("Baca", dl.url, ""))
+                Session.lang = dl.lang
+                Session.comic = comic
+                startActivity(Intent(this, ReaderActivity::class.java).putExtra("index", 0))
+                return@ComicAdapter
+            }
             startActivity(
                 Intent(this, DetailActivity::class.java)
                     .putExtra("url", c.url).putExtra("title", c.title).putExtra("cover", c.cover)
@@ -72,7 +97,7 @@ class MainActivity : AppCompatActivity() {
         rv.adapter = adapter
         rv.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(r: RecyclerView, dx: Int, dy: Int) {
-                if ((tab == 0 || tab == 3) && dy > 0 && !loading && hasMore &&
+                if ((tab == 0 || tab == 4) && dy > 0 && !loading && hasMore &&
                     glm.findLastVisibleItemPosition() >= adapter.itemCount - 6
                 ) load(false)
             }
@@ -85,6 +110,25 @@ class MainActivity : AppCompatActivity() {
             override fun onTabUnselected(t: TabLayout.Tab) {}
             override fun onTabReselected(t: TabLayout.Tab) {}
         })
+    }
+
+    private var lastDlRefresh = 0L
+    private val onDownloadChange: () -> Unit = {
+        val now = System.currentTimeMillis()
+        if (tab == 3 && now - lastDlRefresh > 1500) { // jangan terlalu sering menyegarkan daftar
+            lastDlRefresh = now
+            load(true)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Downloads.addListener(onDownloadChange)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        Downloads.removeListener(onDownloadChange)
     }
 
     override fun onResume() {
@@ -116,6 +160,19 @@ class MainActivity : AppCompatActivity() {
             adapter.set(emptyList())
         }
         message.visibility = View.GONE
+        if (tab == 3) {
+            val items = Downloads.list()
+            adapter.set(items.map { d ->
+                val status = when {
+                    Downloads.isRunning(d.id) -> " ⬇ ${d.done}/${d.total}"
+                    !d.complete -> " (${d.done}/${d.total})"
+                    else -> ""
+                }
+                Comic(d.title + status, d.url, d.cover)
+            })
+            if (items.isEmpty()) showMessage("Belum ada unduhan.\nBuka galeri lalu ketuk ⬇ Unduh untuk offline.")
+            return
+        }
         if (tab == 2) {
             val hist = Prefs.history()
             adapter.set(hist)
@@ -137,7 +194,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 val list = withContext(Dispatchers.IO) {
                     when {
-                        tab == 3 -> src.siteFavorites(p)
+                        tab == 4 -> src.siteFavorites(p)
                         q.isNullOrBlank() -> src.latest(p)
                         else -> src.search(q, p)
                     }
@@ -148,7 +205,7 @@ class MainActivity : AppCompatActivity() {
                 if (adapter.itemCount == 0) {
                     showMessage(
                         when {
-                            tab == 3 -> "Bookmark di akun situs masih kosong."
+                            tab == 4 -> "Bookmark di akun situs masih kosong."
                             q.isNullOrBlank() -> "Tidak ada komik ditemukan."
                             else -> "Tidak ada hasil untuk \"$q\"."
                         }

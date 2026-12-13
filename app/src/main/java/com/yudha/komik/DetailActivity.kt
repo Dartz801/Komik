@@ -118,6 +118,23 @@ class DetailActivity : AppCompatActivity() {
         return true
     }
 
+    private fun langOf(d: Detail) = d.tagGroups.firstOrNull { it.label == "Languages" }?.tags
+        ?.map { it.name.lowercase() }?.firstOrNull { it == "japanese" || it == "chinese" || it == "english" }
+        ?: "english"
+
+    // Perbarui tombol unduh saat progres berubah
+    private val onDownloadChange: () -> Unit = { adapter.notifyItemChanged(0) }
+
+    override fun onStart() {
+        super.onStart()
+        Downloads.addListener(onDownloadChange)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        Downloads.removeListener(onDownloadChange)
+    }
+
     /** page = -1 artinya lanjut dari halaman terakhir yang dibaca. */
     private fun openChapter(index: Int, page: Int = -1) {
         val d = detail ?: return
@@ -127,9 +144,7 @@ class DetailActivity : AppCompatActivity() {
             title = d.title.ifBlank { comic.title },
             cover = d.cover.ifBlank { comic.cover }
         )
-        Session.lang = d.tagGroups.firstOrNull { it.label == "Languages" }?.tags
-            ?.map { it.name.lowercase() }?.firstOrNull { it == "japanese" || it == "chinese" || it == "english" }
-            ?: "english"
+        Session.lang = langOf(d)
         startActivity(Intent(this, ReaderActivity::class.java).putExtra("index", index).putExtra("page", page))
     }
 
@@ -306,6 +321,36 @@ class DetailActivity : AppCompatActivity() {
             val resume = chapters.lastOrNull()?.let { Prefs.lastPage(it.url) } ?: 0
             read.text = if (resume > 0) "Lanjut hal. ${resume + 1}" else "📖 Baca"
             read.setOnClickListener { openChapter(chapters.lastIndex) }
+            // Tombol unduh untuk offline
+            val dl = v.findViewById<Button>(R.id.download)
+            val gid = Downloads.idOf(comic.url)
+            dl.visibility = if (d != null && gid != null && d.thumbs.isNotEmpty()) View.VISIBLE else View.GONE
+            if (d != null && gid != null) {
+                val item = Downloads.item(gid)
+                val running = Downloads.isRunning(gid)
+                val total = item?.total ?: d.pageCount
+                dl.text = when {
+                    running -> "⏸ Mengunduh ${item?.done ?: 0}/$total · ketuk untuk berhenti"
+                    item?.complete == true -> "✔ Sudah diunduh · bisa dibaca offline"
+                    item != null -> "⬇ Lanjutkan unduhan (${item.done}/$total)"
+                    else -> "⬇ Unduh untuk offline"
+                }
+                dl.setOnClickListener {
+                    when {
+                        Downloads.isRunning(gid) -> Downloads.stop(gid)
+                        Downloads.isComplete(gid) -> Toast.makeText(
+                            this@DetailActivity, "Sudah diunduh. Ada di tab Unduhan.", Toast.LENGTH_SHORT
+                        ).show()
+                        else -> {
+                            val src = Sources.current() ?: return@setOnClickListener
+                            Downloads.start(c, src, langOf(d)) { msg ->
+                                Toast.makeText(this@DetailActivity, msg, Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                }
+            }
+
             val cont = v.findViewById<Button>(R.id.cont)
             val last = Prefs.lastRead(comic.url)
             val lastIdx = chapters.indexOfFirst { it.url == last }

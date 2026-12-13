@@ -61,6 +61,11 @@
             android:layout_width="match_parent" android:layout_height="wrap_content"
             app:backgroundTint="#4D4D4D" android:textColor="#FFFFFF"
             android:visibility="gone" />
+        <Button
+            android:id="@+id/download"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            app:backgroundTint="#333333" android:textColor="#FFFFFF"
+            android:text="⬇ Unduh untuk offline" android:visibility="gone" />
     </LinearLayout>
 
     <TextView
