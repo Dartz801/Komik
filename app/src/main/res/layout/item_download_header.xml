@@ -2,57 +2,67 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:orientation="vertical" android:paddingLeft="10dp" android:paddingRight="10dp"
-    android:paddingTop="14dp" android:paddingBottom="6dp">
-
-    <ImageView
-        android:id="@+id/cover"
-        android:layout_width="200dp" android:layout_height="wrap_content"
-        android:layout_gravity="center_horizontal"
-        android:adjustViewBounds="true" android:maxHeight="300dp"
-        android:contentDescription="Sampul" android:scaleType="fitCenter" />
+    android:orientation="vertical" android:paddingLeft="8dp" android:paddingRight="8dp"
+    android:paddingTop="12dp" android:paddingBottom="6dp">
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal">
+        <com.google.android.material.imageview.ShapeableImageView
+            android:id="@+id/cover"
+            android:layout_width="124dp" android:layout_height="176dp"
+            android:contentDescription="Sampul" android:scaleType="centerCrop"
+            android:background="@color/card"
+            app:shapeAppearanceOverlay="@style/Rounded12" />
+        <LinearLayout
+            android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:layout_marginStart="12dp" android:orientation="vertical">
+            <TextView
+                android:id="@+id/title"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold" />
+            <TextView
+                android:id="@+id/info"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="6dp" android:textColor="@color/text_dim" android:textSize="13sp" />
+        </LinearLayout>
+    </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="14dp" android:background="#252525"
-        android:orientation="vertical" android:padding="12dp">
-        <TextView
-            android:id="@+id/title"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:textColor="#FFFFFF" android:textSize="18sp" android:textStyle="bold" />
-        <TextView
-            android:id="@+id/info"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="6dp" android:textColor="#999999" android:textSize="13sp" />
-        <LinearLayout
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="12dp" android:orientation="horizontal">
-            <Button
-                android:id="@+id/read"
-                android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-                android:layout_marginEnd="6dp"
-                app:backgroundTint="#ED2553" android:textColor="#FFFFFF"
-                android:text="📖 Baca" />
-            <Button
-                android:id="@+id/delete"
-                android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-                app:backgroundTint="#4D4D4D" android:textColor="#FFFFFF"
-                android:text="🗑 Hapus" />
-        </LinearLayout>
-        <Button
+        android:layout_marginTop="14dp" android:orientation="horizontal">
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/read"
+            android:layout_width="0dp" android:layout_height="52dp" android:layout_weight="1"
+            app:backgroundTint="@color/primary" app:cornerRadius="10dp" android:textColor="#FFFFFF"
+            android:insetTop="0dp" android:insetBottom="0dp" android:layout_marginEnd="8dp"
+            android:text="Baca" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/delete"
+            android:layout_width="0dp" android:layout_height="52dp" android:layout_weight="1"
+            app:backgroundTint="@color/chip" app:cornerRadius="10dp" android:textColor="#FFFFFF"
+            android:insetTop="0dp" android:insetBottom="0dp" 
+            android:text="Hapus" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="10dp" android:background="@drawable/bg_card"
+        android:orientation="vertical" android:padding="10dp">
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/resume"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            app:backgroundTint="#333333" android:textColor="#FFFFFF"
-            android:visibility="gone" />
+            android:layout_width="match_parent" android:layout_height="52dp" 
+            app:backgroundTint="@color/chip" app:cornerRadius="10dp" android:textColor="#FFFFFF"
+            android:insetTop="0dp" android:insetBottom="0dp" android:visibility="gone"
+            android:text="" />
         <LinearLayout
             android:id="@+id/dlRow"
             android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="6dp" android:gravity="center_vertical"
+            android:layout_marginTop="8dp" android:gravity="center_vertical"
             android:orientation="horizontal" android:visibility="gone">
             <ProgressBar
                 android:id="@+id/dlProgress"
                 style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="0dp" android:layout_height="14dp" android:layout_weight="1"
+                android:layout_width="0dp" android:layout_height="12dp" android:layout_weight="1"
                 android:max="100" android:progressDrawable="@drawable/progress_bar" />
             <TextView
                 android:id="@+id/dlPercent"

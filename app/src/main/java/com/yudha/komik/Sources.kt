@@ -17,7 +17,10 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-data class Comic(val title: String, val url: String, val cover: String)
+data class Comic(
+    val title: String, val url: String, val cover: String,
+    val lang: String = "", val pages: Int = 0
+)
 data class Chapter(val name: String, val url: String, val date: String)
 data class Tag(val name: String, val count: String, val query: String)
 data class TagGroup(val label: String, val tags: List<Tag>)
@@ -57,6 +60,10 @@ interface Source {
     /** Bookmark/favorit di akun situs (butuh login). */
     fun siteFavorites(page: Int): List<Comic> =
         throw IOException("Sumber ini belum mendukung bookmark situs.")
+
+    /** Daftar beranda dengan urutan [sort] ("date" / "popular…") dan filter bahasa [lang]. */
+    fun browse(page: Int, sort: String, lang: String, query: String?): List<Comic> =
+        if (query.isNullOrBlank()) latest(page) else search(query, page)
 
     /** Halaman login situs. */
     fun loginUrl(): String? = null
@@ -291,7 +298,19 @@ class Nhentai(private val base: String) : Source {
             if (ids != null && (0 until ids.length()).any { ids.optInt(it) in blockedTagIds }) continue
             val id = g.opt("id")?.toString() ?: continue
             val title = g.optString("english_title").ifBlank { g.optString("japanese_title") }
-            out.add(Comic(title, "$base/g/$id/", join(thumbList(g.optString("thumbnail")), 0, g.optString("thumbnail"))))
+            val tagSet = ids?.let { a -> (0 until a.length()).map { a.optInt(it) }.toSet() }.orEmpty()
+            val lang = when {
+                12227 in tagSet -> "english"
+                6346 in tagSet -> "japanese"
+                29963 in tagSet -> "chinese"
+                else -> ""
+            }
+            out.add(
+                Comic(
+                    title, "$base/g/$id/", join(thumbList(g.optString("thumbnail")), 0, g.optString("thumbnail")),
+                    lang, g.optInt("num_pages", 0)
+                )
+            )
         }
         return out
     }
@@ -301,6 +320,15 @@ class Nhentai(private val base: String) : Source {
 
     override fun search(query: String, page: Int) =
         results(get("search", 3000, 6000, "$api/search?query=${enc(query + exclude)}&sort=date&page=$page"))
+
+    override fun browse(page: Int, sort: String, lang: String, query: String?): List<Comic> {
+        if (query.isNullOrBlank() && sort == "date" && lang.isEmpty()) return latest(page)
+        val q = listOfNotNull(
+            query?.takeIf { it.isNotBlank() },
+            lang.takeIf { it.isNotEmpty() }?.let { "language:$it" }
+        ).joinToString(" ").ifBlank { "pages:>0" }
+        return results(get("search", 3000, 6000, "$api/search?query=${enc(q + exclude)}&sort=$sort&page=$page"))
+    }
 
     override fun siteFavorites(page: Int): List<Comic> {
         if (!hasKey) throw IOException("Isi API key dulu di menu ⋮ → Pengaturan.")

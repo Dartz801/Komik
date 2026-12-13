@@ -17,7 +17,11 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
-import com.google.android.material.tabs.TabLayout
+import android.graphics.Color
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import com.google.android.material.bottomnavigation.BottomNavigationView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,7 +32,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var adapter: ComicAdapter
     private lateinit var progress: ProgressBar
     private lateinit var message: TextView
-    private lateinit var tabs: TabLayout
+    private lateinit var nav: BottomNavigationView
+    private val navIds = intArrayOf(R.id.nav_home, R.id.nav_fav, R.id.nav_history, R.id.nav_download, R.id.nav_site)
     private var tab = 0 // 0 = Terbaru, 1 = Favorit (di HP), 2 = Riwayat, 3 = Unduhan (offline), 4 = Bookmark situs (akun)
     private var query: String? = null
     private var page = 1
@@ -43,13 +48,15 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         progress = findViewById(R.id.progress)
         message = findViewById(R.id.message)
-        tabs = findViewById(R.id.tabs)
-        val startTab = intent.getIntExtra("tab", -1)
-        if (startTab in 0..4) tabs.post { tabs.getTabAt(startTab)?.select() }
-        intent.getStringExtra("query")?.let {
-            query = it
-            title = it
+        nav = findViewById(R.id.nav)
+        val q0 = intent.getStringExtra("query")
+        if (q0 != null) {
+            query = q0
+            title = q0
+        } else {
+            setBrandTitle()
         }
+        setupFilters()
 
         adapter = ComicAdapter(onLongClick = { c ->
             if (tab == 3) {
@@ -89,7 +96,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
         val rv = findViewById<RecyclerView>(R.id.list)
-        val glm = GridLayoutManager(this, 3)
+        val glm = GridLayoutManager(this, 2)
         rv.layoutManager = glm
         rv.adapter = adapter
         rv.addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -99,14 +106,76 @@ class MainActivity : AppCompatActivity() {
                 ) load(false)
             }
         })
-        tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
-            override fun onTabSelected(t: TabLayout.Tab) {
-                tab = t.position
+        nav.setOnItemSelectedListener { mi ->
+            tab = navIds.indexOf(mi.itemId).coerceAtLeast(0)
+            findViewById<View>(R.id.filters).visibility = if (tab == 0) View.VISIBLE else View.GONE
+            load(true)
+            true
+        }
+        nav.setOnItemReselectedListener { rv.smoothScrollToPosition(0) }
+        val startTab = intent.getIntExtra("tab", -1)
+        if (startTab in 1..4) nav.selectedItemId = navIds[startTab]
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val t = intent.getIntExtra("tab", -1)
+        if (t in 0..4) nav.selectedItemId = navIds[t]
+    }
+
+    private fun setBrandTitle() {
+        val sp = SpannableString("NHENTAI")
+        sp.setSpan(ForegroundColorSpan(Color.parseColor("#ED2553")), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        title = sp
+    }
+
+    private val langNames = linkedMapOf("" to "Semua", "english" to "Inggris", "japanese" to "Jepang", "chinese" to "China")
+    private val sortNames = linkedMapOf("popular-today" to "Hari ini", "popular-week" to "Minggu ini", "popular" to "Sepanjang masa")
+
+    private fun setupFilters() {
+        val latest = findViewById<TextView>(R.id.chipLatest)
+        val popular = findViewById<TextView>(R.id.chipPopular)
+        val lang = findViewById<TextView>(R.id.chipLang)
+        fun paint() {
+            val isPop = Prefs.sort != "date"
+            latest.setBackgroundResource(if (isPop) R.drawable.bg_pill else R.drawable.bg_pill_on)
+            popular.setBackgroundResource(if (isPop) R.drawable.bg_pill_on else R.drawable.bg_pill)
+            popular.text = if (isPop) "Populer · ${sortNames[Prefs.sort] ?: ""}" else "Populer"
+            lang.text = "Bahasa: ${langNames[Prefs.langFilter] ?: "Semua"}"
+            lang.setBackgroundResource(if (Prefs.langFilter.isEmpty()) R.drawable.bg_pill else R.drawable.bg_pill_on)
+        }
+        paint()
+        latest.setOnClickListener {
+            if (Prefs.sort != "date") {
+                Prefs.sort = "date"
+                paint()
                 load(true)
             }
-            override fun onTabUnselected(t: TabLayout.Tab) {}
-            override fun onTabReselected(t: TabLayout.Tab) {}
-        })
+        }
+        popular.setOnClickListener {
+            val keys = sortNames.keys.toList()
+            AlertDialog.Builder(this)
+                .setTitle("Populer")
+                .setSingleChoiceItems(sortNames.values.toTypedArray(), keys.indexOf(Prefs.sort)) { d, which ->
+                    Prefs.sort = keys[which]
+                    d.dismiss()
+                    paint()
+                    load(true)
+                }
+                .show()
+        }
+        lang.setOnClickListener {
+            val keys = langNames.keys.toList()
+            AlertDialog.Builder(this)
+                .setTitle("Bahasa")
+                .setSingleChoiceItems(langNames.values.toTypedArray(), keys.indexOf(Prefs.langFilter)) { d, which ->
+                    Prefs.langFilter = keys[which]
+                    d.dismiss()
+                    paint()
+                    load(true)
+                }
+                .show()
+        }
     }
 
     private var lastDlRefresh = 0L
@@ -160,12 +229,8 @@ class MainActivity : AppCompatActivity() {
         if (tab == 3) {
             val items = Downloads.list()
             adapter.set(items.map { d ->
-                val status = when {
-                    Downloads.isRunning(d.id) -> " ⬇ " + (Downloads.status(d.id)?.let { "${it.percent}%" } ?: "${d.done}/${d.total}")
-                    !d.complete -> " ⚠ belum selesai ${d.done}/${d.total}"
-                    else -> ""
-                }
-                Comic(d.title + status, d.url, d.cover)
+                val status = if (!d.complete && !Downloads.isRunning(d.id)) " ⚠ belum selesai ${d.done}/${d.total}" else ""
+                Comic(d.title + status, d.url, d.cover, d.lang, d.total)
             })
             if (items.isEmpty()) showMessage("Belum ada unduhan.\nBuka galeri lalu ketuk ⬇ Unduh untuk offline.")
             return
@@ -192,8 +257,7 @@ class MainActivity : AppCompatActivity() {
                 val list = withContext(Dispatchers.IO) {
                     when {
                         tab == 4 -> src.siteFavorites(p)
-                        q.isNullOrBlank() -> src.latest(p)
-                        else -> src.search(q, p)
+                        else -> src.browse(p, Prefs.sort, Prefs.langFilter, q)
                     }
                 }
                 if (list.isEmpty()) hasMore = false
@@ -229,7 +293,8 @@ class MainActivity : AppCompatActivity() {
             override fun onQueryTextSubmit(q: String): Boolean {
                 query = q
                 sv.clearFocus()
-                if (tab != 0) tabs.getTabAt(0)?.select() else load(true)
+                title = q
+                if (tab != 0) nav.selectedItemId = R.id.nav_home else load(true)
                 return true
             }
             override fun onQueryTextChange(t: String) = false
@@ -239,6 +304,7 @@ class MainActivity : AppCompatActivity() {
             override fun onMenuItemActionCollapse(i: MenuItem): Boolean {
                 if (query != null) {
                     query = null
+                    setBrandTitle()
                     if (tab == 0) load(true)
                 }
                 return true
@@ -292,6 +358,8 @@ class ComicAdapter(
     class VH(v: View) : RecyclerView.ViewHolder(v) {
         val cover: ImageView = v.findViewById(R.id.cover)
         val title: TextView = v.findViewById(R.id.title)
+        val lang: TextView = v.findViewById(R.id.lang)
+        val pages: TextView = v.findViewById(R.id.pages)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
@@ -302,6 +370,16 @@ class ComicAdapter(
     override fun onBindViewHolder(h: VH, i: Int) {
         val c = items[i]
         h.title.text = c.title
+        val code = when (c.lang) {
+            "english" -> "EN"
+            "japanese" -> "JP"
+            "chinese" -> "CN"
+            else -> ""
+        }
+        h.lang.text = code
+        h.lang.visibility = if (code.isEmpty()) View.GONE else View.VISIBLE
+        h.pages.text = "${c.pages} hal"
+        h.pages.visibility = if (c.pages > 0) View.VISIBLE else View.GONE
         h.cover.load(c.cover) {
             placeholder(R.color.placeholder)
             error(R.color.placeholder)

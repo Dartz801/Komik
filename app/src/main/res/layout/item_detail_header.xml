@@ -2,79 +2,88 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:orientation="vertical" android:paddingLeft="10dp" android:paddingRight="10dp"
-    android:paddingTop="14dp" android:paddingBottom="6dp">
+    android:orientation="vertical" android:paddingLeft="8dp" android:paddingRight="8dp"
+    android:paddingTop="12dp" android:paddingBottom="6dp">
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal">
+        <com.google.android.material.imageview.ShapeableImageView
+            android:id="@+id/cover"
+            android:layout_width="124dp" android:layout_height="176dp"
+            android:contentDescription="Sampul" android:scaleType="centerCrop"
+            android:background="@color/card"
+            app:shapeAppearanceOverlay="@style/Rounded12" />
+        <LinearLayout
+            android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:layout_marginStart="12dp" android:orientation="vertical">
+            <TextView
+                android:id="@+id/title"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold" />
+            <TextView
+                android:id="@+id/subtitle"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="4dp" android:textColor="@color/text_dim" android:textSize="13sp" />
+            <TextView
+                android:id="@+id/code"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="6dp" android:textColor="@color/primary" android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
 
-    <ImageView
-        android:id="@+id/cover"
-        android:layout_width="230dp" android:layout_height="wrap_content"
-        android:layout_gravity="center_horizontal"
-        android:adjustViewBounds="true" android:maxHeight="340dp"
-        android:contentDescription="Sampul" android:scaleType="fitCenter" />
+    <LinearLayout
+        android:id="@+id/tagBox"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="10dp" android:orientation="vertical" />
+
+    <TextView
+        android:id="@+id/synopsis"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:textColor="#D9D9D9" />
 
     <LinearLayout
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="14dp" android:background="#252525"
-        android:orientation="vertical" android:padding="12dp">
-
-        <TextView
-            android:id="@+id/title"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:textColor="#FFFFFF" android:textSize="18sp" android:textStyle="bold" />
-        <TextView
-            android:id="@+id/subtitle"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="4dp" android:textColor="#999999" android:textSize="14sp" />
-        <TextView
-            android:id="@+id/code"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="6dp" android:textColor="#999999" android:textSize="15sp"
-            android:textStyle="bold" />
-
-        <LinearLayout
-            android:id="@+id/tagBox"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="4dp" android:orientation="vertical" />
-
-        <TextView
-            android:id="@+id/synopsis"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="10dp" android:textColor="#D9D9D9" />
-
-        <LinearLayout
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="14dp" android:orientation="horizontal">
-            <Button
-                android:id="@+id/fav"
-                android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-                android:layout_marginEnd="6dp"
-                app:backgroundTint="#ED2553" android:textColor="#FFFFFF"
-                android:text="♡ Favorite" />
-            <Button
-                android:id="@+id/start"
-                android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-                app:backgroundTint="#4D4D4D" android:textColor="#FFFFFF"
-                android:text="📖 Baca" android:visibility="gone" />
-        </LinearLayout>
-        <Button
+        android:layout_marginTop="14dp" android:orientation="horizontal">
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/start"
+            android:layout_width="0dp" android:layout_height="52dp" android:layout_weight="1"
+            app:backgroundTint="@color/primary" app:cornerRadius="10dp" android:textColor="#FFFFFF"
+            android:insetTop="0dp" android:insetBottom="0dp" android:layout_marginEnd="8dp" android:visibility="gone"
+            android:text="Baca" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/fav"
+            android:layout_width="0dp" android:layout_height="52dp" android:layout_weight="1"
+            app:backgroundTint="@color/chip" app:cornerRadius="10dp" android:textColor="#FFFFFF"
+            android:insetTop="0dp" android:insetBottom="0dp" 
+            android:text="♡ Favorit" />
+    </LinearLayout>
+    <com.google.android.material.button.MaterialButton
             android:id="@+id/cont"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            app:backgroundTint="#4D4D4D" android:textColor="#FFFFFF"
-            android:visibility="gone" />
-        <Button
+            android:layout_width="match_parent" android:layout_height="52dp" 
+            app:backgroundTint="@color/chip" app:cornerRadius="10dp" android:textColor="#FFFFFF"
+            android:insetTop="0dp" android:insetBottom="0dp" android:layout_marginTop="8dp" android:visibility="gone"
+            android:text="" />
+
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="10dp" android:background="@drawable/bg_card"
+        android:orientation="vertical" android:padding="10dp">
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/download"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            app:backgroundTint="#333333" android:textColor="#FFFFFF"
-            android:text="⬇ Unduh untuk offline" android:visibility="gone" />
+            android:layout_width="match_parent" android:layout_height="52dp" 
+            app:backgroundTint="@color/chip" app:cornerRadius="10dp" android:textColor="#FFFFFF"
+            android:insetTop="0dp" android:insetBottom="0dp" android:visibility="gone"
+            android:text="⬇ Unduh untuk offline" />
         <LinearLayout
             android:id="@+id/dlRow"
             android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="6dp" android:gravity="center_vertical"
+            android:layout_marginTop="8dp" android:gravity="center_vertical"
             android:orientation="horizontal" android:visibility="gone">
             <ProgressBar
                 android:id="@+id/dlProgress"
                 style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="0dp" android:layout_height="14dp" android:layout_weight="1"
+                android:layout_width="0dp" android:layout_height="12dp" android:layout_weight="1"
                 android:max="100" android:progressDrawable="@drawable/progress_bar" />
             <TextView
                 android:id="@+id/dlPercent"

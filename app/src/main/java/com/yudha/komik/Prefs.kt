@@ -57,6 +57,16 @@ object Prefs {
         set(v) = sp.edit().putBoolean("translate", v).apply()
 
     /** Batas cache gambar (MB). Berlaku setelah aplikasi dibuka ulang. */
+    /** Urutan beranda: date, popular-today, popular-week, popular. */
+    var sort: String
+        get() = sp.getString("sort", "date") ?: "date"
+        set(v) = sp.edit().putString("sort", v).apply()
+
+    /** Filter bahasa beranda: "" (semua), english, japanese, chinese. */
+    var langFilter: String
+        get() = sp.getString("langFilter", "") ?: ""
+        set(v) = sp.edit().putString("langFilter", v).apply()
+
     var cacheMb: Int
         get() = sp.getInt("cacheMb", 500)
         set(v) = sp.edit().putInt("cacheMb", v).apply()
@@ -69,7 +79,7 @@ object Prefs {
         val arr = JSONArray(sp.getString("fav", "[]"))
         return (0 until arr.length()).map {
             val o = arr.getJSONObject(it)
-            Comic(o.getString("t"), o.getString("u"), o.optString("c"))
+            Comic(o.getString("t"), o.getString("u"), o.optString("c"), o.optString("l"), o.optInt("p"))
         }
     }
 
@@ -81,7 +91,7 @@ object Prefs {
         val removed = list.removeAll { it.url == c.url }
         if (!removed) list.add(0, c)
         val arr = JSONArray()
-        list.forEach { arr.put(JSONObject().put("t", it.title).put("u", it.url).put("c", it.cover)) }
+        list.forEach { arr.put(JSONObject().put("t", it.title).put("u", it.url).put("c", it.cover).put("l", it.lang).put("p", it.pages)) }
         sp.edit().putString("fav", arr.toString()).apply()
         return !removed
     }
@@ -101,7 +111,7 @@ object Prefs {
         val arr = JSONArray(sp.getString("hist", "[]"))
         return (0 until arr.length()).map {
             val o = arr.getJSONObject(it)
-            Comic(o.getString("t"), o.getString("u"), o.optString("c"))
+            Comic(o.getString("t"), o.getString("u"), o.optString("c"), o.optString("l"), o.optInt("p"))
         }
     }
 
@@ -110,14 +120,14 @@ object Prefs {
         val list = history().filter { it.url != c.url }.toMutableList()
         list.add(0, c)
         val arr = JSONArray()
-        list.take(200).forEach { arr.put(JSONObject().put("t", it.title).put("u", it.url).put("c", it.cover)) }
+        list.take(200).forEach { arr.put(JSONObject().put("t", it.title).put("u", it.url).put("c", it.cover).put("l", it.lang).put("p", it.pages)) }
         sp.edit().putString("hist", arr.toString()).apply()
     }
 
     fun removeHistory(url: String) {
         val arr = JSONArray()
         history().filter { it.url != url }
-            .forEach { arr.put(JSONObject().put("t", it.title).put("u", it.url).put("c", it.cover)) }
+            .forEach { arr.put(JSONObject().put("t", it.title).put("u", it.url).put("c", it.cover).put("l", it.lang).put("p", it.pages)) }
         sp.edit().putString("hist", arr.toString()).apply()
     }
 

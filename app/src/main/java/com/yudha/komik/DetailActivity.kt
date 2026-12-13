@@ -290,7 +290,7 @@ class DetailActivity : AppCompatActivity() {
             val fav = v.findViewById<Button>(R.id.fav)
             val c = comic.copy(title = d?.title?.ifBlank { null } ?: comic.title, cover = cover)
             val synced = d?.siteFav != null
-            val label = { on: Boolean -> (if (on) "♥ Favorited" else "♡ Favorite") + if (synced) " (akun)" else "" }
+            val label = { on: Boolean -> (if (on) "♥ Favorit" else "♡ Favorit") + if (synced) " (akun)" else "" }
             fav.text = label(Prefs.isFav(comic.url))
             fav.setOnClickListener {
                 if (!synced) {
