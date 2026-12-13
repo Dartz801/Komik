@@ -117,6 +117,7 @@ object Net {
     /** Klien khusus gambar: header & cadangan server tetap dari [client], koneksinya lewat Cronet bila tersedia. */
     val imageClient: OkHttpClient by lazy {
         client.newBuilder()
+            .callTimeout(30, TimeUnit.SECONDS) // gambar yang menggantung -> gagal (ikon ↻) lalu bisa dicoba lagi
             .addInterceptor { chain ->
                 val bridge = cronetBridge
                 if (bridge != null) bridge.intercept(chain) else chain.proceed(chain.request())
@@ -127,7 +128,7 @@ object Net {
     /** Klien untuk mengukur kecepatan server: tanpa server cadangan, lewat Cronet bila tersedia. */
     val probeClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .callTimeout(4, TimeUnit.SECONDS)
+            .callTimeout(6, TimeUnit.SECONDS)
             .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", UA).build()) }
             .addInterceptor { chain ->
                 val bridge = cronetBridge

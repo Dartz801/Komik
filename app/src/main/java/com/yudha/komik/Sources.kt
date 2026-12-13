@@ -239,21 +239,23 @@ class Nhentai(private val base: String) : Source {
     }
 
     private fun cdn() {
-        if (imageServers.isNotEmpty() && thumbServers.isNotEmpty()) {
-            if (ServerRank.stale()) {
-                ServerRank.update(thumbServers, imageServers)
-                thumbServers = ServerRank.thumbs
-                imageServers = ServerRank.images
-            }
-            return
-        }
+        if (imageServers.isNotEmpty() && thumbServers.isNotEmpty()) return
         val o = get("cdn", 2000, 2000, "$api/cdn")
         fun arr(k: String) = o.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.getString(it).trimEnd('/') } }.orEmpty()
         imageServers = arr("image_servers").ifEmpty { listOf("https://i.nhentai.net") }
         thumbServers = arr("thumb_servers").ifEmpty { listOf("https://t.nhentai.net") }
-        ServerRank.update(thumbServers, imageServers)
-        thumbServers = ServerRank.thumbs
-        imageServers = ServerRank.images
+    }
+
+    /** Daftar server thumbnail, diurutkan dari yang tercepat mengirim file contoh. */
+    private fun thumbList(samplePath: String): List<String> {
+        if (ServerRank.thumbsStale()) ServerRank.rankThumbs(thumbServers, samplePath)
+        return ServerRank.thumbs.ifEmpty { thumbServers }
+    }
+
+    /** Daftar server gambar penuh, diurutkan dari yang tercepat mengirim file contoh. */
+    private fun imageList(samplePath: String): List<String> {
+        if (ServerRank.imagesStale()) ServerRank.rankImages(imageServers, samplePath)
+        return ServerRank.images.ifEmpty { imageServers }
     }
 
     private fun join(servers: List<String>, i: Int, path: String): String {
@@ -288,7 +290,7 @@ class Nhentai(private val base: String) : Source {
             if (ids != null && (0 until ids.length()).any { ids.optInt(it) in blockedTagIds }) continue
             val id = g.opt("id")?.toString() ?: continue
             val title = g.optString("english_title").ifBlank { g.optString("japanese_title") }
-            out.add(Comic(title, "$base/g/$id/", join(thumbServers, 0, g.optString("thumbnail"))))
+            out.add(Comic(title, "$base/g/$id/", join(thumbList(g.optString("thumbnail")), 0, g.optString("thumbnail"))))
         }
         return out
     }
@@ -356,13 +358,14 @@ class Nhentai(private val base: String) : Source {
         }
         val groups = order.mapNotNull { (k, label) -> byType[k]?.takeIf { it.isNotEmpty() }?.let { TagGroup(label, it) } }
         val pages = g.optJSONArray("pages")
+        val tServers = thumbList(pathOf(pages?.optJSONObject(0), "thumbnail").ifEmpty { pathOf(g, "thumbnail") })
         val thumbs = if (pages == null) emptyList() else (0 until pages.length()).map {
-            join(thumbServers, 0, pathOf(pages.getJSONObject(it), "thumbnail"))
+            join(tServers, 0, pathOf(pages.getJSONObject(it), "thumbnail"))
         }.filter { it.isNotEmpty() }
         val up = g.optLong("upload_date", 0L)
         val uploaded = if (up > 0) SimpleDateFormat("d MMMM yyyy", Locale("id")).format(Date(up * 1000)) else ""
         val siteFav = if (hasKey && g.has("is_favorited") && !g.isNull("is_favorited")) g.optBoolean("is_favorited") else null
-        val cover = join(thumbServers, 0, pathOf(g, "cover")).ifEmpty { join(thumbServers, 0, pathOf(g, "thumbnail")) }
+        val cover = join(tServers, 0, pathOf(g, "cover")).ifEmpty { join(tServers, 0, pathOf(g, "thumbnail")) }
         return Detail(
             title, cover, "", listOf(Chapter("Baca", url, "")), siteFav,
             subtitle = subtitle, code = "#${g.opt("id")}", tagGroups = groups, thumbs = thumbs,
@@ -374,42 +377,56 @@ class Nhentai(private val base: String) : Source {
         val g = gallery(chapterUrl)
         cdn()
         val pages = g.optJSONArray("pages") ?: return emptyList()
-        return (0 until pages.length()).map { join(imageServers, 0, pathOf(pages.getJSONObject(it), "path")) }
+        val iServers = imageList(pathOf(pages.optJSONObject(0), "path"))
+        return (0 until pages.length()).map { join(iServers, 0, pathOf(pages.getJSONObject(it), "path")) }
             .filter { it.isNotEmpty() }
     }
 }
 
 /**
- * Mengukur kecepatan respons tiap server gambar (1 permintaan kecil per server, diulang tiap 20 menit)
- * lalu mengurutkan dari yang tercepat. Ringan: hanya ±8 permintaan per 20 menit.
+ * Mengurutkan server gambar dari yang tercepat. Diukur dengan mengunduh potongan kecil (2 KB)
+ * dari FILE GAMBAR SUNGGUHAN di tiap server, bersamaan, maks 6 detik. Diulang tiap 20 menit.
+ * Server yang tidak bisa mengirim file (gagal/menggantung) ditaruh paling belakang.
  */
 object ServerRank {
     @Volatile var thumbs: List<String> = emptyList()
         private set
     @Volatile var images: List<String> = emptyList()
         private set
-    @Volatile private var rankedAt = 0L
+    @Volatile private var thumbsAt = 0L
+    @Volatile private var imagesAt = 0L
+    private const val TTL = 20 * 60_000L
 
-    fun stale() = thumbs.isEmpty() || images.isEmpty() || System.currentTimeMillis() - rankedAt > 20 * 60_000L
+    fun thumbsStale() = thumbs.isEmpty() || System.currentTimeMillis() - thumbsAt > TTL
+    fun imagesStale() = images.isEmpty() || System.currentTimeMillis() - imagesAt > TTL
 
-    fun update(thumbServers: List<String>, imageServers: List<String>) {
-        thumbs = rank(thumbServers)
-        images = rank(imageServers)
-        rankedAt = System.currentTimeMillis()
+    fun rankThumbs(servers: List<String>, samplePath: String) {
+        thumbs = rank(servers, samplePath)
+        thumbsAt = System.currentTimeMillis()
     }
 
-    /** Urutkan server dari yang paling cepat menjawab (diukur bersamaan, maks 4 detik); yang gagal paling belakang. */
-    private fun rank(servers: List<String>): List<String> {
-        if (servers.size <= 1) return servers
-        val probe = Net.probeClient
+    fun rankImages(servers: List<String>, samplePath: String) {
+        images = rank(servers, samplePath)
+        imagesAt = System.currentTimeMillis()
+    }
+
+    private fun rank(servers: List<String>, samplePath: String): List<String> {
+        val path = samplePath.trimStart('/')
+        if (servers.size <= 1 || path.isEmpty() || path.startsWith("http")) return servers
         val times = ConcurrentHashMap<String, Long>()
         val latch = CountDownLatch(servers.size)
         for (srv in servers) {
             val start = System.nanoTime()
-            probe.newCall(Request.Builder().url("$srv/").head().build()).enqueue(object : Callback {
+            val req = Request.Builder().url("$srv/$path").header("Range", "bytes=0-2047").build()
+            Net.probeClient.newCall(req).enqueue(object : Callback {
                 override fun onResponse(call: Call, response: Response) {
-                    response.close()
-                    times[srv] = (System.nanoTime() - start) / 1_000_000
+                    response.use {
+                        // harus benar-benar mengirim isi gambar (200/206), bukan sekadar menjawab
+                        if (it.code == 200 || it.code == 206) {
+                            val n = it.body?.bytes()?.size ?: 0
+                            if (n > 0) times[srv] = (System.nanoTime() - start) / 1_000_000
+                        }
+                    }
                     latch.countDown()
                 }
 
@@ -418,11 +435,11 @@ object ServerRank {
                 }
             })
         }
-        latch.await(5, TimeUnit.SECONDS)
+        latch.await(7, TimeUnit.SECONDS)
         return servers.sortedBy { times[it] ?: Long.MAX_VALUE }
     }
 
-    /** Server cadangan berikutnya (sejenis) untuk host yang gagal. */
+    /** Server cadangan berikutnya (sejenis, urutan tercepat) untuk host yang gagal. */
     fun alternative(host: String): String? {
         val list = if (host.startsWith("t")) thumbs else images
         val hosts = list.mapNotNull { it.toHttpUrlOrNull()?.host }
