@@ -178,17 +178,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private var lastDlRefresh = 0L
+    private var runningSet: Set<String> = emptySet()
     private val onDownloadChange: () -> Unit = {
-        val now = System.currentTimeMillis()
-        if (tab == 3 && now - lastDlRefresh > 1500) { // jangan terlalu sering menyegarkan daftar
-            lastDlRefresh = now
-            load(true)
+        val now = Downloads.activeIds().toSet()
+        if (now != runningSet) { // ada unduhan mulai / selesai
+            runningSet = now
+            if (tab == 3) load(true) else adapter.notifyDataSetChanged()
+        } else if (now.isNotEmpty()) {
+            // Progres saja: cukup garis di kartu yang sedang tampil
+            val rv = findViewById<RecyclerView>(R.id.list)
+            for (i in 0 until rv.childCount) {
+                val v = rv.getChildAt(i)
+                val gid = v.tag as? String ?: continue
+                if (gid in now) bindDownloadBar(v.findViewById(R.id.dlRow), gid)
+            }
         }
     }
 
     override fun onStart() {
         super.onStart()
+        runningSet = Downloads.activeIds().toSet()
         Downloads.addListener(onDownloadChange)
     }
 
@@ -385,6 +394,7 @@ class ComicAdapter(
             error(R.color.placeholder)
         }
         val gid = Downloads.idOf(c.url)
+        h.itemView.tag = gid
         val row = h.itemView.findViewById<View>(R.id.dlRow)
         if (gid != null) bindDownloadBar(row, gid) else row.visibility = View.GONE
         h.itemView.setOnClickListener { onClick(c) }

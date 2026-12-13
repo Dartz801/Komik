@@ -37,7 +37,30 @@ class DownloadActivity : AppCompatActivity() {
         rv.adapter = adapter
     }
 
-    private val onChange: () -> Unit = { reload() }
+    private var lastPagesAt = 0L
+    private var headerRefresh: (() -> Unit)? = null
+    private var runKey: Boolean? = null
+    private val onChange: () -> Unit = onChange@{
+        val running = Downloads.isRunning(id)
+        val now = System.currentTimeMillis()
+        if (runKey != running) { // mulai/berhenti -> muat ulang sekali
+            runKey = running
+            reload()
+            return@onChange
+        }
+        headerRefresh?.invoke()
+        if (now - lastPagesAt > 2000) { // daftar halaman cukup diperbarui tiap 2 detik
+            lastPagesAt = now
+            val old = pages.size
+            val fresh = Downloads.localPages(id).toSortedMap().toList()
+            if (fresh.size != old) {
+                val prefixSame = fresh.size > old && fresh.take(old) == pages
+                pages = fresh
+                if (prefixSame) adapter.notifyItemRangeInserted(1 + old, fresh.size - old)
+                else adapter.notifyDataSetChanged()
+            }
+        }
+    }
 
     override fun onStart() {
         super.onStart()
@@ -57,6 +80,8 @@ class DownloadActivity : AppCompatActivity() {
             return
         }
         title = item?.title
+        runKey = Downloads.isRunning(id)
+        lastPagesAt = System.currentTimeMillis()
         pages = Downloads.localPages(id).toSortedMap().toList()
         adapter.notifyDataSetChanged()
     }
@@ -91,12 +116,21 @@ class DownloadActivity : AppCompatActivity() {
             if (position == 0) {
                 v.findViewById<ImageView>(R.id.cover).load(di.cover) { placeholder(R.color.placeholder) }
                 v.findViewById<TextView>(R.id.title).text = di.title
-                val status = when {
-                    Downloads.isRunning(id) -> Downloads.status(id)?.text ?: "Sedang diunduh: ${di.done} dari ${di.total} halaman"
-                    di.complete -> "${di.total} halaman · bisa dibaca offline"
-                    else -> "${di.done} dari ${di.total} halaman terunduh"
+                val info = v.findViewById<TextView>(R.id.info)
+                val dlRow = v.findViewById<View>(R.id.dlRow)
+                val folder = Downloads.folderLabel(id)
+                val upd = {
+                    val cur = Downloads.item(id) ?: di
+                    val status = when {
+                        Downloads.isRunning(id) -> Downloads.status(id)?.text ?: "Sedang diunduh: ${cur.done} dari ${cur.total} halaman"
+                        cur.complete -> "${cur.total} halaman · bisa dibaca offline"
+                        else -> "${cur.done} dari ${cur.total} halaman terunduh"
+                    }
+                    info.text = "$status\nTersimpan di: $folder"
+                    bindDownloadBar(dlRow, id)
                 }
-                v.findViewById<TextView>(R.id.info).text = "$status\nTersimpan di: ${Downloads.folderLabel(id)}"
+                upd()
+                headerRefresh = upd
                 val resume = Prefs.lastPage(di.url)
                 v.findViewById<Button>(R.id.read).apply {
                     text = if (resume > 0) "Lanjut hal. ${resume + 1}" else "📖 Baca"
@@ -107,7 +141,6 @@ class DownloadActivity : AppCompatActivity() {
                 val running = Downloads.isRunning(id)
                 val st = Downloads.status(id)
                 val resumeBtn = v.findViewById<Button>(R.id.resume)
-                bindDownloadBar(v.findViewById(R.id.dlRow), id)
                 resumeBtn.text = if (running) "⏸ Hentikan unduhan" else "⬇ Lanjutkan unduhan (${di.done}/${di.total})"
                 resumeBtn.setOnClickListener {
                     if (Downloads.isRunning(id)) {

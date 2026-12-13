@@ -61,7 +61,17 @@ object Downloads {
 
     fun addListener(l: () -> Unit) = listeners.add(l)
     fun removeListener(l: () -> Unit) = listeners.remove(l)
-    private fun notifyChanged() = main.post { listeners.forEach { it() } }
+    @Volatile private var notifyPending = false
+
+    /** Gabungkan banyak perubahan jadi paling banyak ~4x per detik supaya layar tidak berat. */
+    private fun notifyChanged() {
+        if (notifyPending) return
+        notifyPending = true
+        main.postDelayed({
+            notifyPending = false
+            listeners.forEach { it() }
+        }, 250)
+    }
 
     /** Folder umum: Download/NHENTAI (Android 11+). File .nomedia supaya halaman tidak muncul di Galeri. */
     private fun publicRoot(): File? {
@@ -90,9 +100,19 @@ object Downloads {
         return fromMeta?.ifBlank { null } ?: d.name.takeIf { n -> n.isNotEmpty() && n.all { it.isDigit() } }
     }
 
+    @Volatile private var scanned = false
+
+    /** Pindai folder unduhan sekali saja, lalu pakai daftar di memori (bukan baca disk tiap kali). */
+    private fun scanAll() {
+        allDirs().forEach { d -> readId(d)?.let { dirCache.putIfAbsent(it, d) } }
+        scanned = true
+    }
+
     private fun dir(id: String): File? {
-        dirCache[id]?.let { if (File(it, "meta.json").exists()) return it }
-        return allDirs().firstOrNull { readId(it) == id }?.also { dirCache[id] = it }
+        dirCache[id]?.let { return it }
+        if (scanned) return null
+        synchronized(this) { if (!scanned) scanAll() }
+        return dirCache[id]
     }
 
     /** Nama folder = judul komik (karakter yang tidak boleh dipakai di nama file dibuang). */
@@ -125,7 +145,17 @@ object Downloads {
     private fun pageFiles(id: String): List<File> =
         dir(id)?.listFiles { f -> pageName.matches(f.name) && f.length() > 0 }?.sortedBy { it.name }.orEmpty()
 
+    private val itemCache = ConcurrentHashMap<String, Pair<Long, Item>>()
+
     fun item(id: String): Item? {
+        val now = System.currentTimeMillis()
+        itemCache[id]?.let { (t, it) -> if (now - t < 1500) return it }
+        val fresh = readItem(id)
+        if (fresh != null) itemCache[id] = now to fresh else itemCache.remove(id)
+        return fresh
+    }
+
+    private fun readItem(id: String): Item? {
         val d = dir(id) ?: return null
         val meta = File(d, "meta.json")
         if (!meta.exists()) return null
@@ -144,7 +174,7 @@ object Downloads {
 
     /** Semua unduhan, yang terbaru di atas. */
     fun list(): List<Item> =
-        allDirs().sortedByDescending { File(it, "meta.json").lastModified() }
+        allDirs().also { scanned = true }.sortedByDescending { File(it, "meta.json").lastModified() }
             .mapNotNull { d -> readId(d)?.also { dirCache[it] = d } }
             .distinct()
             .mapNotNull { item(it) }
@@ -160,6 +190,7 @@ object Downloads {
         jobs.remove(id)?.cancel()
         dir(id)?.deleteRecursively()
         dirCache.remove(id)
+        itemCache.remove(id)
         notifyChanged()
     }
 
@@ -182,7 +213,8 @@ object Downloads {
         if (isRunning(id)) return
         jobs[id] = scope.launch {
             try {
-                val d = dir(id) ?: newDir(id, comic.title)
+                itemCache.remove(id)
+        val d = dir(id) ?: newDir(id, comic.title)
                 val urls = src.pages(comic.url)
                 if (urls.isEmpty()) throw IOException("Daftar halaman kosong.")
                 File(d, "meta.json").writeText(

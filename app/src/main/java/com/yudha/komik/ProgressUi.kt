@@ -7,10 +7,11 @@ import android.widget.TextView
 /** Tampilkan garis progres + persen untuk unduhan [id] di baris [row]. */
 fun bindDownloadBar(row: View, id: String) {
     val running = Downloads.isRunning(id)
-    val st = Downloads.status(id)
-    val item = Downloads.item(id)
     row.visibility = if (running) View.VISIBLE else View.GONE
     if (!running) return
+    val st = Downloads.status(id)
+    val known0 = st != null && (st.percent > 0 || st.totalBytes > 0)
+    val item = if (known0) null else Downloads.item(id)
     val bar = row.findViewById<ProgressBar>(R.id.dlProgress)
     val pct = row.findViewById<TextView>(R.id.dlPercent)
     val known = st != null && (st.percent > 0 || st.totalBytes > 0)

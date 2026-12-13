@@ -123,7 +123,20 @@ class DetailActivity : AppCompatActivity() {
         ?: "english"
 
     // Perbarui tombol unduh saat progres berubah
-    private val onDownloadChange: () -> Unit = { adapter.notifyItemChanged(0) }
+    private var dlKey = ""
+    private var refreshDl: (() -> Unit)? = null
+    private val onDownloadChange: () -> Unit = {
+        val gid = Downloads.idOf(comic.url)
+        val item = gid?.let { Downloads.item(it) }
+        val key = if (gid == null) "" else "${Downloads.isRunning(gid)}|${item != null}|${item?.complete}"
+        val r = refreshDl
+        if (key != dlKey || r == null) {
+            dlKey = key
+            adapter.notifyItemChanged(0) // status berubah (mulai/selesai) -> gambar ulang sekali
+        } else {
+            r() // progres saja -> cukup tombol & garis
+        }
+    }
 
     override fun onStart() {
         super.onStart()
@@ -326,18 +339,24 @@ class DetailActivity : AppCompatActivity() {
             val gid = Downloads.idOf(comic.url)
             dl.visibility = if (d != null && gid != null && d.thumbs.isNotEmpty()) View.VISIBLE else View.GONE
             if (d != null && gid != null) {
-                val item = Downloads.item(gid)
-                val running = Downloads.isRunning(gid)
-                val total = item?.total ?: d.pageCount
-                val st = Downloads.status(gid)
-                bindDownloadBar(v.findViewById(R.id.dlRow), gid)
-                dl.text = when {
-                    running && st != null -> "⏸ ${st.text} · ketuk untuk berhenti"
-                    running -> "⏸ Mengunduh ${item?.done ?: 0}/$total · ketuk untuk berhenti"
-                    item?.complete == true -> "✔ Sudah diunduh · bisa dibaca offline"
-                    item != null -> "⬇ Lanjutkan unduhan (${item.done}/$total)"
-                    else -> "⬇ Unduh untuk offline"
+                val dlRow = v.findViewById<View>(R.id.dlRow)
+                val upd = {
+                    val item = Downloads.item(gid)
+                    val running = Downloads.isRunning(gid)
+                    val total = item?.total ?: d.pageCount
+                    val st = Downloads.status(gid)
+                    bindDownloadBar(dlRow, gid)
+                    dl.text = when {
+                        running && st != null -> "⏸ ${st.text} · ketuk untuk berhenti"
+                        running -> "⏸ Mengunduh ${item?.done ?: 0}/$total · ketuk untuk berhenti"
+                        item?.complete == true -> "✔ Sudah diunduh · bisa dibaca offline"
+                        item != null -> "⬇ Lanjutkan unduhan (${item.done}/$total)"
+                        else -> "⬇ Unduh untuk offline"
+                    }
                 }
+                upd()
+                refreshDl = upd
+                dlKey = "${Downloads.isRunning(gid)}|${Downloads.item(gid) != null}|${Downloads.item(gid)?.complete}"
                 dl.setOnClickListener {
                     when {
                         Downloads.isRunning(gid) -> Downloads.stop(gid)
