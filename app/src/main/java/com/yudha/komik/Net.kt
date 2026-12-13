@@ -67,7 +67,8 @@ object Net {
                     ?: return@addInterceptor chain.proceed(req)
                 val p = m.groupValues[1]
                 // Maksimal 1 server cadangan per gambar, supaya tidak membanjiri server (bisa memicu blokir IP).
-                val alt = if (req.url.host == "$p.nhentai.net") "${p}1.nhentai.net" else "$p.nhentai.net"
+                val alt = ServerRank.alternative(req.url.host)
+                    ?: if (req.url.host == "$p.nhentai.net") "${p}1.nhentai.net" else "$p.nhentai.net"
                 val hosts = listOf(req.url.host, alt)
                 var lastErr: IOException? = null
                 for ((i, h) in hosts.withIndex()) {
@@ -116,6 +117,18 @@ object Net {
     /** Klien khusus gambar: header & cadangan server tetap dari [client], koneksinya lewat Cronet bila tersedia. */
     val imageClient: OkHttpClient by lazy {
         client.newBuilder()
+            .addInterceptor { chain ->
+                val bridge = cronetBridge
+                if (bridge != null) bridge.intercept(chain) else chain.proceed(chain.request())
+            }
+            .build()
+    }
+
+    /** Klien untuk mengukur kecepatan server: tanpa server cadangan, lewat Cronet bila tersedia. */
+    val probeClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .callTimeout(4, TimeUnit.SECONDS)
+            .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", UA).build()) }
             .addInterceptor { chain ->
                 val bridge = cronetBridge
                 if (bridge != null) bridge.intercept(chain) else chain.proceed(chain.request())

@@ -3,11 +3,19 @@ package com.yudha.komik
 import org.json.JSONObject
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Request
+import okhttp3.Response
 import java.io.IOException
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 data class Comic(val title: String, val url: String, val cover: String)
 data class Chapter(val name: String, val url: String, val date: String)
@@ -231,11 +239,21 @@ class Nhentai(private val base: String) : Source {
     }
 
     private fun cdn() {
-        if (imageServers.isNotEmpty() && thumbServers.isNotEmpty()) return
+        if (imageServers.isNotEmpty() && thumbServers.isNotEmpty()) {
+            if (ServerRank.stale()) {
+                ServerRank.update(thumbServers, imageServers)
+                thumbServers = ServerRank.thumbs
+                imageServers = ServerRank.images
+            }
+            return
+        }
         val o = get("cdn", 2000, 2000, "$api/cdn")
         fun arr(k: String) = o.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.getString(it).trimEnd('/') } }.orEmpty()
         imageServers = arr("image_servers").ifEmpty { listOf("https://i.nhentai.net") }
         thumbServers = arr("thumb_servers").ifEmpty { listOf("https://t.nhentai.net") }
+        ServerRank.update(thumbServers, imageServers)
+        thumbServers = ServerRank.thumbs
+        imageServers = ServerRank.images
     }
 
     private fun join(servers: List<String>, i: Int, path: String): String {
@@ -358,6 +376,58 @@ class Nhentai(private val base: String) : Source {
         val pages = g.optJSONArray("pages") ?: return emptyList()
         return (0 until pages.length()).map { join(imageServers, 0, pathOf(pages.getJSONObject(it), "path")) }
             .filter { it.isNotEmpty() }
+    }
+}
+
+/**
+ * Mengukur kecepatan respons tiap server gambar (1 permintaan kecil per server, diulang tiap 20 menit)
+ * lalu mengurutkan dari yang tercepat. Ringan: hanya ±8 permintaan per 20 menit.
+ */
+object ServerRank {
+    @Volatile var thumbs: List<String> = emptyList()
+        private set
+    @Volatile var images: List<String> = emptyList()
+        private set
+    @Volatile private var rankedAt = 0L
+
+    fun stale() = thumbs.isEmpty() || images.isEmpty() || System.currentTimeMillis() - rankedAt > 20 * 60_000L
+
+    fun update(thumbServers: List<String>, imageServers: List<String>) {
+        thumbs = rank(thumbServers)
+        images = rank(imageServers)
+        rankedAt = System.currentTimeMillis()
+    }
+
+    /** Urutkan server dari yang paling cepat menjawab (diukur bersamaan, maks 4 detik); yang gagal paling belakang. */
+    private fun rank(servers: List<String>): List<String> {
+        if (servers.size <= 1) return servers
+        val probe = Net.probeClient
+        val times = ConcurrentHashMap<String, Long>()
+        val latch = CountDownLatch(servers.size)
+        for (srv in servers) {
+            val start = System.nanoTime()
+            probe.newCall(Request.Builder().url("$srv/").head().build()).enqueue(object : Callback {
+                override fun onResponse(call: Call, response: Response) {
+                    response.close()
+                    times[srv] = (System.nanoTime() - start) / 1_000_000
+                    latch.countDown()
+                }
+
+                override fun onFailure(call: Call, e: IOException) {
+                    latch.countDown()
+                }
+            })
+        }
+        latch.await(5, TimeUnit.SECONDS)
+        return servers.sortedBy { times[it] ?: Long.MAX_VALUE }
+    }
+
+    /** Server cadangan berikutnya (sejenis) untuk host yang gagal. */
+    fun alternative(host: String): String? {
+        val list = if (host.startsWith("t")) thumbs else images
+        val hosts = list.mapNotNull { it.toHttpUrlOrNull()?.host }
+        val i = hosts.indexOf(host)
+        return hosts.getOrNull(if (i < 0) 0 else i + 1)?.takeIf { it != host }
     }
 }
 
