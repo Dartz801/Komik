@@ -244,17 +244,18 @@ class Nhentai(private val base: String) : Source {
         fun arr(k: String) = o.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.getString(it).trimEnd('/') } }.orEmpty()
         imageServers = arr("image_servers").ifEmpty { listOf("https://i.nhentai.net") }
         thumbServers = arr("thumb_servers").ifEmpty { listOf("https://t.nhentai.net") }
+        ServerRank.setServers(thumbServers, imageServers)
     }
 
     /** Daftar server thumbnail, diurutkan dari yang tercepat mengirim file contoh. */
     private fun thumbList(samplePath: String): List<String> {
-        if (ServerRank.thumbsStale()) ServerRank.rankThumbs(thumbServers, samplePath)
+        ServerRank.ensure("t", samplePath)
         return ServerRank.thumbs.ifEmpty { thumbServers }
     }
 
     /** Daftar server gambar penuh, diurutkan dari yang tercepat mengirim file contoh. */
     private fun imageList(samplePath: String): List<String> {
-        if (ServerRank.imagesStale()) ServerRank.rankImages(imageServers, samplePath)
+        ServerRank.ensure("i", samplePath)
         return ServerRank.images.ifEmpty { imageServers }
     }
 
@@ -402,6 +403,36 @@ object ServerRank {
     val imageTimes = ConcurrentHashMap<String, Long>()
     @Volatile private var thumbDone: CountDownLatch = CountDownLatch(0)
     @Volatile private var imageDone: CountDownLatch = CountDownLatch(0)
+
+    @Volatile private var knownThumb = (1..4).map { "https://t$it.nhentai.net" }
+    @Volatile private var knownImage = (1..4).map { "https://i$it.nhentai.net" }
+    private val lockThumb = Any()
+    private val lockImage = Any()
+
+    /** Simpan daftar server resmi dari API. */
+    fun setServers(thumbServers: List<String>, imageServers: List<String>) {
+        if (thumbServers.isNotEmpty()) knownThumb = thumbServers
+        if (imageServers.isNotEmpty()) knownImage = imageServers
+    }
+
+    /**
+     * Pastikan pengukuran server sejenis ("t" thumbnail / "i" gambar) masih baru.
+     * Kalau belum/kedaluwarsa, ukur sekarang memakai path gambar yang sedang diminta.
+     * Permintaan lain menunggu sebentar (sampai server pertama berhasil) supaya tidak ikut ke server mati.
+     */
+    fun ensure(kind: String, path: String) {
+        if (kind == "t") {
+            synchronized(lockThumb) { if (thumbsStale()) rankThumbs(knownThumb, path) }
+        } else {
+            synchronized(lockImage) { if (imagesStale()) rankImages(knownImage, path) }
+        }
+    }
+
+    /** Host server yang terbukti berhasil, dari yang tercepat. */
+    fun goodHosts(kind: String): List<String> {
+        val t = if (kind == "t") thumbTimes else imageTimes
+        return t.entries.sortedBy { it.value }.mapNotNull { it.key.toHttpUrlOrNull()?.host }
+    }
 
     fun thumbsStale() = thumbs.isEmpty() || System.currentTimeMillis() - thumbsAt > TTL
     fun imagesStale() = images.isEmpty() || System.currentTimeMillis() - imagesAt > TTL

@@ -66,10 +66,14 @@ object Net {
                 val m = Regex("""^([it])\d*\.nhentai\.net$""").find(req.url.host)
                     ?: return@addInterceptor chain.proceed(req)
                 val p = m.groupValues[1]
-                // Maksimal 1 server cadangan per gambar, supaya tidak membanjiri server (bisa memicu blokir IP).
-                val alt = ServerRank.alternative(req.url.host)
-                    ?: if (req.url.host == "$p.nhentai.net") "${p}1.nhentai.net" else "$p.nhentai.net"
-                val hosts = listOf(req.url.host, alt)
+                // Ukur server (sekali per 20 menit) lalu alihkan ke server yang terbukti sehat,
+                // walaupun alamat yang tersimpan menunjuk ke server yang sedang mati.
+                ServerRank.ensure(p, req.url.encodedPath)
+                val good = ServerRank.goodHosts(p)
+                val first = if (good.isNotEmpty() && req.url.host !in good) good[0] else req.url.host
+                val alt = good.firstOrNull { it != first }
+                    ?: if (first == "$p.nhentai.net") "${p}1.nhentai.net" else "$p.nhentai.net"
+                val hosts = listOf(first, alt)
                 var lastErr: IOException? = null
                 for ((i, h) in hosts.withIndex()) {
                     try {
