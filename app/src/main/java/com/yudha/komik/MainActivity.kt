@@ -77,13 +77,8 @@ class MainActivity : AppCompatActivity() {
             val gid = Downloads.idOf(c.url)
             val dl = gid?.let { Downloads.item(it) }
             if (tab == 3 && dl != null) {
-                // Baca langsung dari unduhan (offline)
-                val comic = Comic(dl.title, dl.url, dl.cover)
-                Session.comicUrl = dl.url
-                Session.chapters = listOf(Chapter("Baca", dl.url, ""))
-                Session.lang = dl.lang
-                Session.comic = comic
-                startActivity(Intent(this, ReaderActivity::class.java).putExtra("index", 0))
+                // Masuk ke isi unduhan (sampul, judul, grid halaman)
+                startActivity(Intent(this, DownloadActivity::class.java).putExtra("id", dl.id))
                 return@ComicAdapter
             }
             startActivity(

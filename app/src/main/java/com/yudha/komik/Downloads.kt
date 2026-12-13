@@ -1,6 +1,8 @@
 package com.yudha.komik
 
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import kotlinx.coroutines.CoroutineScope
@@ -40,20 +42,75 @@ object Downloads {
     fun removeListener(l: () -> Unit) = listeners.remove(l)
     private fun notifyChanged() = main.post { listeners.forEach { it() } }
 
-    private fun root() = File(App.instance.filesDir, "downloads").apply { mkdirs() }
-    private fun dir(id: String) = File(root(), id)
+    /** Folder umum: Download/NHENTAI (Android 11+). File .nomedia supaya halaman tidak muncul di Galeri. */
+    private fun publicRoot(): File? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        return try {
+            val r = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "NHENTAI")
+            r.mkdirs()
+            val nomedia = File(r, ".nomedia")
+            if (!nomedia.exists()) runCatching { nomedia.createNewFile() }
+            r.takeIf { it.isDirectory }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Lokasi lama (versi sebelumnya), tetap dibaca supaya unduhan lama tidak hilang. */
+    private fun internalRoot() = File(App.instance.filesDir, "downloads").apply { mkdirs() }
+
+    private val dirCache = ConcurrentHashMap<String, File>()
+
+    private fun allDirs(): List<File> =
+        listOfNotNull(publicRoot(), internalRoot()).flatMap { it.listFiles { f -> f.isDirectory }.orEmpty().toList() }
+
+    private fun readId(d: File): String? {
+        val fromMeta = runCatching { JSONObject(File(d, "meta.json").readText()).optString("id") }.getOrNull()
+        return fromMeta?.ifBlank { null } ?: d.name.takeIf { n -> n.isNotEmpty() && n.all { it.isDigit() } }
+    }
+
+    private fun dir(id: String): File? {
+        dirCache[id]?.let { if (File(it, "meta.json").exists()) return it }
+        return allDirs().firstOrNull { readId(it) == id }?.also { dirCache[id] = it }
+    }
+
+    /** Nama folder = judul komik (karakter yang tidak boleh dipakai di nama file dibuang). */
+    private fun safeName(title: String) = title
+        .replace(Regex("""[\\/:*?"<>|#%\u0000-\u001F]"""), " ")
+        .replace(Regex("""\s+"""), " ").trim().take(120).trimEnd('.', ' ')
+
+    private fun newDir(id: String, title: String): File {
+        val root = publicRoot() ?: internalRoot()
+        val base = safeName(title).ifBlank { id }
+        var d = File(root, base)
+        if (d.exists() && readId(d) != id) d = File(root, "$base ($id)")
+        d.mkdirs()
+        if (!d.isDirectory) { // folder umum tidak bisa ditulis -> pakai penyimpanan internal
+            d = File(internalRoot(), id).apply { mkdirs() }
+        }
+        dirCache[id] = d
+        return d
+    }
+
+    /** Lokasi folder untuk ditampilkan, mis. "Download/NHENTAI/Judul". */
+    fun folderLabel(id: String): String {
+        val d = dir(id) ?: return "-"
+        val pub = publicRoot()
+        return if (pub != null && d.parentFile == pub) "Download/NHENTAI/${d.name}" else "Penyimpanan aplikasi"
+    }
 
     fun idOf(url: String): String? = Regex("""/g/(\d+)""").find(url)?.groupValues?.get(1)
 
     private fun pageFiles(id: String): List<File> =
-        dir(id).listFiles { f -> pageName.matches(f.name) && f.length() > 0 }?.sortedBy { it.name }.orEmpty()
+        dir(id)?.listFiles { f -> pageName.matches(f.name) && f.length() > 0 }?.sortedBy { it.name }.orEmpty()
 
     fun item(id: String): Item? {
-        val meta = File(dir(id), "meta.json")
+        val d = dir(id) ?: return null
+        val meta = File(d, "meta.json")
         if (!meta.exists()) return null
         return try {
             val o = JSONObject(meta.readText())
-            val coverFile = File(dir(id), "cover.jpg")
+            val coverFile = File(d, "cover.jpg")
             Item(
                 id, o.optString("title"), o.optString("url"),
                 if (coverFile.exists()) Uri.fromFile(coverFile).toString() else o.optString("coverUrl"),
@@ -66,9 +123,10 @@ object Downloads {
 
     /** Semua unduhan, yang terbaru di atas. */
     fun list(): List<Item> =
-        root().listFiles { f -> f.isDirectory }.orEmpty()
-            .sortedByDescending { File(it, "meta.json").lastModified() }
-            .mapNotNull { item(it.name) }
+        allDirs().sortedByDescending { File(it, "meta.json").lastModified() }
+            .mapNotNull { d -> readId(d)?.also { dirCache[it] = d } }
+            .distinct()
+            .mapNotNull { item(it) }
 
     fun isComplete(id: String) = item(id)?.complete == true
     fun isRunning(id: String) = jobs[id]?.isActive == true
@@ -79,7 +137,8 @@ object Downloads {
 
     fun delete(id: String) {
         jobs.remove(id)?.cancel()
-        dir(id).deleteRecursively()
+        dir(id)?.deleteRecursively()
+        dirCache.remove(id)
         notifyChanged()
     }
 
@@ -94,12 +153,12 @@ object Downloads {
         if (isRunning(id)) return
         jobs[id] = scope.launch {
             try {
-                val d = dir(id).apply { mkdirs() }
+                val d = dir(id) ?: newDir(id, comic.title)
                 val urls = src.pages(comic.url)
                 if (urls.isEmpty()) throw IOException("Daftar halaman kosong.")
                 File(d, "meta.json").writeText(
                     JSONObject()
-                        .put("title", comic.title).put("url", comic.url).put("coverUrl", comic.cover)
+                        .put("id", id).put("title", comic.title).put("url", comic.url).put("coverUrl", comic.cover)
                         .put("total", urls.size).put("lang", lang)
                         .toString()
                 )
