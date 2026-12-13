@@ -90,24 +90,19 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    /** Ambil satu sampul lewat jalur yang sama dengan aplikasi (Cronet bila aktif), lalu laporkan hasilnya. */
+    /** Ukur ulang semua server gambar (thumbnail & halaman) memakai satu galeri, lalu laporkan waktunya. */
     private fun testImage(): String {
         val src = Sources.current() ?: return "Isi link situs dulu."
-        val cover = try {
-            src.latest(1).firstOrNull()?.cover.orEmpty()
-        } catch (e: Exception) {
-            return "Daftar komik gagal dimuat: ${e.message}"
-        }
-        if (cover.isBlank()) return "Alamat sampul kosong."
-        val engine = if (Net.cronetActive) "Cronet (mesin Chrome)" else "OkHttp biasa (Cronet belum aktif)"
+        val engine = if (Net.cronetActive) "Cronet (mesin Chrome)" else "OkHttp biasa"
         return try {
-            Net.imageClient.newCall(Request.Builder().url(cover).build()).execute().use { r ->
-                val size = r.body?.bytes()?.size ?: 0
-                "Hasil tes gambar:\nJalur: $engine\nKode: ${r.code}" + (if (r.isSuccessful) " ✔" else "") +
-                    "\nUkuran: $size byte\nServer: ${r.request.url.host}"
-            }
+            ServerRank.reset()
+            val c = src.latest(1).firstOrNull() ?: return "Daftar komik kosong."
+            src.detail(c.url)  // mengukur server thumbnail
+            src.pages(c.url)   // mengukur server gambar halaman
+            ServerRank.awaitAll(9)
+            "Hasil tes gambar (jalur: $engine)\n" + ServerRank.report()
         } catch (e: Exception) {
-            "Hasil tes gambar:\nJalur: $engine\n✘ ${e.javaClass.simpleName}: ${e.message}"
+            "Tes gagal: ${e.javaClass.simpleName}: ${e.message}"
         }
     }
 

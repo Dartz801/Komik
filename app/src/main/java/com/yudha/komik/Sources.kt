@@ -397,46 +397,102 @@ object ServerRank {
     @Volatile private var imagesAt = 0L
     private const val TTL = 20 * 60_000L
 
+    /** Hasil pengukuran terakhir (ms; null = gagal/menggantung), untuk Tes gambar. */
+    val thumbTimes = ConcurrentHashMap<String, Long>()
+    val imageTimes = ConcurrentHashMap<String, Long>()
+    @Volatile private var thumbDone: CountDownLatch = CountDownLatch(0)
+    @Volatile private var imageDone: CountDownLatch = CountDownLatch(0)
+
     fun thumbsStale() = thumbs.isEmpty() || System.currentTimeMillis() - thumbsAt > TTL
     fun imagesStale() = images.isEmpty() || System.currentTimeMillis() - imagesAt > TTL
 
+    /** Paksa ukur ulang (dipakai Tes gambar). */
+    fun reset() {
+        thumbsAt = 0L
+        imagesAt = 0L
+    }
+
     fun rankThumbs(servers: List<String>, samplePath: String) {
-        thumbs = rank(servers, samplePath)
         thumbsAt = System.currentTimeMillis()
+        thumbDone = CountDownLatch(1)
+        thumbs = rank(servers, samplePath, thumbTimes, { thumbs = it }, thumbDone)
     }
 
     fun rankImages(servers: List<String>, samplePath: String) {
-        images = rank(servers, samplePath)
         imagesAt = System.currentTimeMillis()
+        imageDone = CountDownLatch(1)
+        images = rank(servers, samplePath, imageTimes, { images = it }, imageDone)
     }
 
-    private fun rank(servers: List<String>, samplePath: String): List<String> {
+    /** Tunggu sampai pengukuran di belakang layar selesai (untuk laporan Tes gambar). */
+    fun awaitAll(seconds: Long) {
+        thumbDone.await(seconds, TimeUnit.SECONDS)
+        imageDone.await(seconds, TimeUnit.SECONDS)
+    }
+
+    /**
+     * Unduh potongan 2 KB file gambar sungguhan dari semua server bersamaan.
+     * Langsung kembali begitu ADA server pertama yang berhasil (tidak menunggu yang lambat);
+     * urutan lengkap diperbarui di belakang layar setelah semua selesai (maks 8 detik).
+     */
+    private fun rank(
+        servers: List<String>, samplePath: String, times: ConcurrentHashMap<String, Long>,
+        onFinal: (List<String>) -> Unit, done: CountDownLatch
+    ): List<String> {
         val path = samplePath.trimStart('/')
-        if (servers.size <= 1 || path.isEmpty() || path.startsWith("http")) return servers
-        val times = ConcurrentHashMap<String, Long>()
-        val latch = CountDownLatch(servers.size)
+        if (servers.size <= 1 || path.isEmpty() || path.startsWith("http")) {
+            done.countDown()
+            return servers
+        }
+        times.clear()
+        val all = CountDownLatch(servers.size)
+        val first = CountDownLatch(1)
         for (srv in servers) {
             val start = System.nanoTime()
             val req = Request.Builder().url("$srv/$path").header("Range", "bytes=0-2047").build()
             Net.probeClient.newCall(req).enqueue(object : Callback {
                 override fun onResponse(call: Call, response: Response) {
                     response.use {
-                        // harus benar-benar mengirim isi gambar (200/206), bukan sekadar menjawab
                         if (it.code == 200 || it.code == 206) {
                             val n = it.body?.bytes()?.size ?: 0
-                            if (n > 0) times[srv] = (System.nanoTime() - start) / 1_000_000
+                            if (n > 0) {
+                                times[srv] = (System.nanoTime() - start) / 1_000_000
+                                first.countDown()
+                            }
                         }
                     }
-                    latch.countDown()
+                    all.countDown()
+                    if (all.count == 0L) first.countDown()
                 }
 
                 override fun onFailure(call: Call, e: IOException) {
-                    latch.countDown()
+                    all.countDown()
+                    if (all.count == 0L) first.countDown()
                 }
             })
         }
-        latch.await(7, TimeUnit.SECONDS)
-        return servers.sortedBy { times[it] ?: Long.MAX_VALUE }
+        first.await(6, TimeUnit.SECONDS)
+        val winner = times.minByOrNull { it.value }?.key
+        val quick = if (winner == null) servers else listOf(winner) + servers.filter { it != winner }
+        Thread {
+            all.await(8, TimeUnit.SECONDS)
+            onFinal(servers.sortedBy { times[it] ?: Long.MAX_VALUE })
+            done.countDown()
+        }.start()
+        return quick
+    }
+
+    fun report(): String {
+        fun line(label: String, list: List<String>, t: Map<String, Long>) = buildString {
+            append("$label:\n")
+            for (s in list) {
+                val host = s.toHttpUrlOrNull()?.host ?: s
+                val ms = t[s]
+                append("  $host : ").append(if (ms != null) "$ms ms ✔" else "✘ gagal/lambat").append('\n')
+            }
+        }
+        return line("Server thumbnail", thumbs, thumbTimes) + line("Server gambar halaman", images, imageTimes) +
+            "Dipakai sekarang: ${images.firstOrNull()?.toHttpUrlOrNull()?.host ?: "-"}"
     }
 
     /** Server cadangan berikutnya (sejenis, urutan tercepat) untuk host yang gagal. */
