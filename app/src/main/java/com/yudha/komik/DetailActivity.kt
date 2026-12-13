@@ -329,7 +329,13 @@ class DetailActivity : AppCompatActivity() {
                 val item = Downloads.item(gid)
                 val running = Downloads.isRunning(gid)
                 val total = item?.total ?: d.pageCount
+                val st = Downloads.status(gid)
+                val bar = v.findViewById<ProgressBar>(R.id.dlProgress)
+                bar.visibility = if (running) View.VISIBLE else View.GONE
+                bar.isIndeterminate = running && (st == null || (st.percent == 0 && st.totalBytes <= 0))
+                if (st != null) bar.progress = st.percent
                 dl.text = when {
+                    running && st != null -> "⏸ ${st.text} · ketuk untuk berhenti"
                     running -> "⏸ Mengunduh ${item?.done ?: 0}/$total · ketuk untuk berhenti"
                     item?.complete == true -> "✔ Sudah diunduh · bisa dibaca offline"
                     item != null -> "⬇ Lanjutkan unduhan (${item.done}/$total)"

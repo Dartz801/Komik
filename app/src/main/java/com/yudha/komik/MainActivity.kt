@@ -159,7 +159,7 @@ class MainActivity : AppCompatActivity() {
             val items = Downloads.list()
             adapter.set(items.map { d ->
                 val status = when {
-                    Downloads.isRunning(d.id) -> " ⬇ ${d.done}/${d.total}"
+                    Downloads.isRunning(d.id) -> " ⬇ " + (Downloads.status(d.id)?.let { "${it.percent}%" } ?: "${d.done}/${d.total}")
                     !d.complete -> " (${d.done}/${d.total})"
                     else -> ""
                 }

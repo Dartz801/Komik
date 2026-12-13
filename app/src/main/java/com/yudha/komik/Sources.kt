@@ -307,6 +307,15 @@ class Nhentai(private val base: String) : Source {
         return results(get("favorites", 4000, 4000, "$api/favorites?page=$page"))
     }
 
+    /** Link unduhan ZIP resmi (POST /api/v2/galleries/{id}/download?format=zip). Butuh API key. */
+    fun zipUrl(url: String): String {
+        if (!hasKey) throw IOException("Unduh ZIP butuh API key.")
+        val id = galleryId(url)
+        throttle("zip", 30_000) // batas resmi: 10 ZIP per 5 menit
+        val o = JSONObject(Net.api("POST", "$api/galleries/$id/download?format=zip"))
+        return o.optString("url").ifBlank { throw IOException("Link ZIP kosong.") }
+    }
+
     override fun setSiteFavorite(url: String, add: Boolean): Boolean {
         if (!hasKey) throw IOException("Isi API key dulu di menu ⋮ → Pengaturan.")
         val id = galleryId(url)

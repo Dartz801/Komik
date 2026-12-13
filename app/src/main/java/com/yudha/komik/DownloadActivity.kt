@@ -90,7 +90,7 @@ class DownloadActivity : AppCompatActivity() {
                 v.findViewById<ImageView>(R.id.cover).load(di.cover) { placeholder(R.color.placeholder) }
                 v.findViewById<TextView>(R.id.title).text = di.title
                 val status = when {
-                    Downloads.isRunning(id) -> "Sedang diunduh: ${di.done} dari ${di.total} halaman"
+                    Downloads.isRunning(id) -> Downloads.status(id)?.text ?: "Sedang diunduh: ${di.done} dari ${di.total} halaman"
                     di.complete -> "${di.total} halaman · bisa dibaca offline"
                     else -> "${di.done} dari ${di.total} halaman terunduh"
                 }

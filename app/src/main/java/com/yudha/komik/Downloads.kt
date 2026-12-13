@@ -18,6 +18,10 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import kotlin.coroutines.coroutineContext
 
 /**
  * Unduh galeri untuk dibaca offline.
@@ -31,6 +35,17 @@ object Downloads {
     ) {
         val complete get() = total > 0 && done >= total
     }
+
+    /** Progres yang sedang berjalan, untuk bar persen di layar. */
+    data class Status(val phase: String, val percent: Int, val bytes: Long = 0, val totalBytes: Long = 0) {
+        val text: String
+            get() = if (totalBytes > 0) "$phase $percent% (${mb(bytes)}/${mb(totalBytes)} MB)"
+            else if (bytes > 0) "$phase ${mb(bytes)} MB" else "$phase $percent%"
+    }
+
+    private fun mb(b: Long) = String.format("%.1f", b / 1048576.0)
+    private val status = ConcurrentHashMap<String, Status>()
+    fun status(id: String): Status? = status[id]
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jobs = ConcurrentHashMap<String, Job>()
@@ -144,6 +159,7 @@ object Downloads {
 
     fun stop(id: String) {
         jobs.remove(id)?.cancel()
+        status.remove(id)
         notifyChanged()
     }
 
@@ -167,11 +183,29 @@ object Downloads {
                 if (!cover.exists() && comic.cover.startsWith("http")) {
                     runCatching { fetch(comic.cover, cover) }
                 }
-                for ((i, u) in urls.withIndex()) {
+                // 1) Cara utama: ZIP resmi dari situs (lebih cepat), lalu ekstrak dan hapus ZIP
+                var zipOk = false
+                if (src is Nhentai && Prefs.apiKey.isNotBlank() && pageFiles(id).isEmpty()) {
+                    try {
+                        zipDownload(id, d, comic.url, src)
+                        zipOk = true
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        File(d, "$id.zip.part").delete()
+                        File(d, "$id.zip").delete()
+                        main.post { onError("ZIP gagal (${e.message}). Beralih ke unduh per halaman.") }
+                    }
+                }
+                // 2) Cadangan: unduh per halaman (melewati halaman yang sudah ada)
+                if (!zipOk) for ((i, u) in urls.withIndex()) {
                     ensureActive()
                     val ext = u.substringAfterLast('.', "jpg").substringBefore('?').take(4).ifBlank { "jpg" }
                     val f = File(d, "%04d.%s".format(i + 1, ext))
-                    if (f.exists() && f.length() > 0) continue
+                    val prefix = "%04d.".format(i + 1)
+                    if (d.listFiles { x -> x.name.startsWith(prefix) && pageName.matches(x.name) && x.length() > 0 }
+                            ?.isNotEmpty() == true
+                    ) continue
                     var ok = false
                     for (attempt in 1..3) {
                         ensureActive()
@@ -184,6 +218,7 @@ object Downloads {
                         }
                     }
                     if (!ok) throw IOException("Halaman ${i + 1} gagal diunduh. Ketuk Lanjutkan untuk mencoba lagi.")
+                    status[id] = Status("Mengunduh", ((i + 1) * 100) / urls.size)
                     notifyChanged()
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -192,9 +227,95 @@ object Downloads {
                 main.post { onError(e.message ?: e.toString()) }
             } finally {
                 jobs.remove(id)
+                status.remove(id)
                 notifyChanged()
             }
         }
+        notifyChanged()
+    }
+
+    private val zipClient by lazy {
+        Net.client.newBuilder().readTimeout(60, TimeUnit.SECONDS).callTimeout(0, TimeUnit.SECONDS).build()
+    }
+    private val imageExt = setOf("jpg", "jpeg", "png", "gif", "webp")
+
+    /** Unduh ZIP resmi dengan progres persen, ekstrak ke folder judul, lalu hapus ZIP-nya. */
+    private suspend fun zipDownload(id: String, d: File, galleryUrl: String, src: Nhentai) {
+        status[id] = Status("Menyiapkan ZIP", 0)
+        notifyChanged()
+        val zurl = src.zipUrl(galleryUrl)
+        val part = File(d, "$id.zip.part")
+        val zip = File(d, "$id.zip")
+        part.delete()
+
+        // Link ZIP sudah ditandatangani situs; API key hanya dikirim ulang bila diminta dan host-nya milik situs.
+        var req = Request.Builder().url(zurl).header("User-Agent", Net.UA).build()
+        var resp = zipClient.newCall(req).execute()
+        val host = req.url.host
+        if ((resp.code == 401 || resp.code == 403) && host.endsWith("nhentai.net")) {
+            resp.close()
+            val key = Prefs.apiKey.trim()
+            req = req.newBuilder().header("Authorization", if (key.startsWith("nhk_")) "Key $key" else "User $key").build()
+            resp = zipClient.newCall(req).execute()
+        }
+        resp.use { r ->
+            if (!r.isSuccessful) throw IOException("kode ${r.code}")
+            val body = r.body ?: throw IOException("kosong")
+            val total = body.contentLength()
+            var done = 0L
+            var lastUi = 0L
+            body.byteStream().use { input ->
+                part.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        done += n
+                        val now = System.currentTimeMillis()
+                        if (now - lastUi > 300) {
+                            lastUi = now
+                            val pct = if (total > 0) (done * 100 / total).toInt() else 0
+                            status[id] = Status("Mengunduh ZIP", pct, done, total)
+                            notifyChanged()
+                        }
+                    }
+                }
+            }
+        }
+        if (!part.renameTo(zip)) throw IOException("gagal menyimpan ZIP")
+
+        // Ekstrak: urutkan sesuai nomor halaman di nama file, simpan sebagai 0001.jpg, 0002.jpg, ...
+        status[id] = Status("Mengekstrak", 0)
+        notifyChanged()
+        var count = 0
+        ZipFile(zip).use { zf ->
+            val entries = zf.entries().toList()
+                .filter { !it.isDirectory && it.name.substringAfterLast('.').lowercase() in imageExt }
+                .sortedWith(compareBy<ZipEntry>({ e ->
+                    Regex("""(\d+)""").findAll(e.name.substringAfterLast('/')).lastOrNull()?.value?.toLongOrNull() ?: Long.MAX_VALUE
+                }, { it.name }))
+            if (entries.isEmpty()) throw IOException("ZIP tidak berisi gambar")
+            for ((i, e) in entries.withIndex()) {
+                coroutineContext.ensureActive()
+                val ext = e.name.substringAfterLast('.').lowercase()
+                val out = File(d, "%04d.%s".format(i + 1, ext))
+                val tmp = File(out.path + ".part")
+                zf.getInputStream(e).use { inp -> tmp.outputStream().use { inp.copyTo(it) } }
+                if (!tmp.renameTo(out)) throw IOException("gagal mengekstrak ${e.name}")
+                count = i + 1
+                status[id] = Status("Mengekstrak", (count * 100) / entries.size)
+                if (count % 5 == 0 || count == entries.size) notifyChanged()
+            }
+        }
+        // Perbarui jumlah halaman sesuai isi ZIP, lalu hapus ZIP-nya
+        runCatching {
+            val meta = File(d, "meta.json")
+            meta.writeText(JSONObject(meta.readText()).put("total", count).toString())
+        }
+        zip.delete()
+        status.remove(id)
         notifyChanged()
     }
 
