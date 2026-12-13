@@ -7,7 +7,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ImageView
+import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.GridLayoutManager
@@ -101,6 +103,27 @@ class DownloadActivity : AppCompatActivity() {
                     isEnabled = pages.isNotEmpty()
                     setOnClickListener { read() }
                 }
+                // Lanjutkan / hentikan unduhan langsung dari sini
+                val running = Downloads.isRunning(id)
+                val st = Downloads.status(id)
+                val resumeBtn = v.findViewById<Button>(R.id.resume)
+                val bar = v.findViewById<ProgressBar>(R.id.dlProgress)
+                resumeBtn.visibility = if (running || !di.complete) View.VISIBLE else View.GONE
+                bar.visibility = if (running) View.VISIBLE else View.GONE
+                bar.isIndeterminate = running && (st == null || (st.percent == 0 && st.totalBytes <= 0))
+                if (st != null) bar.progress = st.percent
+                resumeBtn.text = if (running) "⏸ Hentikan unduhan" else "⬇ Lanjutkan unduhan (${di.done}/${di.total})"
+                resumeBtn.setOnClickListener {
+                    if (Downloads.isRunning(id)) {
+                        Downloads.stop(id)
+                    } else {
+                        val src = Sources.current() ?: return@setOnClickListener
+                        Downloads.start(Comic(di.title, di.url, di.cover), src, di.lang) { msg ->
+                            Toast.makeText(this@DownloadActivity, msg, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+
                 v.findViewById<Button>(R.id.delete).setOnClickListener {
                     AlertDialog.Builder(this@DownloadActivity)
                         .setMessage("Hapus \"${di.title}\" dari HP? Folder dan semua gambarnya ikut terhapus.")

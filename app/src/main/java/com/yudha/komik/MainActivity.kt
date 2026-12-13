@@ -160,7 +160,7 @@ class MainActivity : AppCompatActivity() {
             adapter.set(items.map { d ->
                 val status = when {
                     Downloads.isRunning(d.id) -> " ⬇ " + (Downloads.status(d.id)?.let { "${it.percent}%" } ?: "${d.done}/${d.total}")
-                    !d.complete -> " (${d.done}/${d.total})"
+                    !d.complete -> " ⚠ belum selesai ${d.done}/${d.total}"
                     else -> ""
                 }
                 Comic(d.title + status, d.url, d.cover)

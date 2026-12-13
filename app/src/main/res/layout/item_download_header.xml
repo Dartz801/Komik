@@ -39,6 +39,18 @@
                 app:backgroundTint="#4D4D4D" android:textColor="#FFFFFF"
                 android:text="🗑 Hapus" />
         </LinearLayout>
+        <Button
+            android:id="@+id/resume"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            app:backgroundTint="#333333" android:textColor="#FFFFFF"
+            android:visibility="gone" />
+        <ProgressBar
+            android:id="@+id/dlProgress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent" android:layout_height="8dp"
+            android:layout_marginTop="2dp" android:max="100"
+            android:progressTint="#ED2553" android:progressBackgroundTint="#444444"
+            android:visibility="gone" />
     </LinearLayout>
 
     <TextView
