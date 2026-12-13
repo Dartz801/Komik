@@ -163,6 +163,13 @@ object Downloads {
         notifyChanged()
     }
 
+    /** Galeri yang sedang diunduh. */
+    fun activeIds(): List<String> = jobs.filterValues { it.isActive }.keys.toList()
+
+    fun stopAll() {
+        jobs.keys.toList().forEach { stop(it) }
+    }
+
     fun stop(id: String) {
         jobs.remove(id)?.cancel()
         status.remove(id)
@@ -238,6 +245,7 @@ object Downloads {
             }
         }
         notifyChanged()
+        DownloadService.ensureStarted(App.instance) // tetap jalan di latar belakang
     }
 
     private val zipClient get() = Net.downloadClient

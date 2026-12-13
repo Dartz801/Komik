@@ -44,6 +44,8 @@ class MainActivity : AppCompatActivity() {
         progress = findViewById(R.id.progress)
         message = findViewById(R.id.message)
         tabs = findViewById(R.id.tabs)
+        val startTab = intent.getIntExtra("tab", -1)
+        if (startTab in 0..4) tabs.post { tabs.getTabAt(startTab)?.select() }
         intent.getStringExtra("query")?.let {
             query = it
             title = it
@@ -304,6 +306,9 @@ class ComicAdapter(
             placeholder(R.color.placeholder)
             error(R.color.placeholder)
         }
+        val gid = Downloads.idOf(c.url)
+        val row = h.itemView.findViewById<View>(R.id.dlRow)
+        if (gid != null) bindDownloadBar(row, gid) else row.visibility = View.GONE
         h.itemView.setOnClickListener { onClick(c) }
         h.itemView.setOnLongClickListener {
             onLongClick(c)

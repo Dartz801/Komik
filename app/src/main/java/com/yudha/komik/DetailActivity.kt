@@ -330,10 +330,7 @@ class DetailActivity : AppCompatActivity() {
                 val running = Downloads.isRunning(gid)
                 val total = item?.total ?: d.pageCount
                 val st = Downloads.status(gid)
-                val bar = v.findViewById<ProgressBar>(R.id.dlProgress)
-                bar.visibility = if (running) View.VISIBLE else View.GONE
-                bar.isIndeterminate = running && (st == null || (st.percent == 0 && st.totalBytes <= 0))
-                if (st != null) bar.progress = st.percent
+                bindDownloadBar(v.findViewById(R.id.dlRow), gid)
                 dl.text = when {
                     running && st != null -> "⏸ ${st.text} · ketuk untuk berhenti"
                     running -> "⏸ Mengunduh ${item?.done ?: 0}/$total · ketuk untuk berhenti"
@@ -349,6 +346,7 @@ class DetailActivity : AppCompatActivity() {
                         ).show()
                         else -> {
                             val src = Sources.current() ?: return@setOnClickListener
+                            DownloadService.askPermission(this@DetailActivity)
                             Downloads.start(c, src, langOf(d)) { msg ->
                                 Toast.makeText(this@DetailActivity, msg, Toast.LENGTH_LONG).show()
                             }

@@ -66,13 +66,22 @@
             android:layout_width="match_parent" android:layout_height="wrap_content"
             app:backgroundTint="#333333" android:textColor="#FFFFFF"
             android:text="⬇ Unduh untuk offline" android:visibility="gone" />
-        <ProgressBar
-            android:id="@+id/dlProgress"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="match_parent" android:layout_height="8dp"
-            android:layout_marginTop="2dp" android:max="100"
-            android:progressTint="#ED2553" android:progressBackgroundTint="#444444"
-            android:visibility="gone" />
+        <LinearLayout
+            android:id="@+id/dlRow"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" android:gravity="center_vertical"
+            android:orientation="horizontal" android:visibility="gone">
+            <ProgressBar
+                android:id="@+id/dlProgress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="0dp" android:layout_height="14dp" android:layout_weight="1"
+                android:max="100" android:progressDrawable="@drawable/progress_bar" />
+            <TextView
+                android:id="@+id/dlPercent"
+                android:layout_width="48dp" android:layout_height="wrap_content"
+                android:gravity="end" android:textColor="#FFFFFF" android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
 
     <TextView

@@ -107,17 +107,14 @@ class DownloadActivity : AppCompatActivity() {
                 val running = Downloads.isRunning(id)
                 val st = Downloads.status(id)
                 val resumeBtn = v.findViewById<Button>(R.id.resume)
-                val bar = v.findViewById<ProgressBar>(R.id.dlProgress)
-                resumeBtn.visibility = if (running || !di.complete) View.VISIBLE else View.GONE
-                bar.visibility = if (running) View.VISIBLE else View.GONE
-                bar.isIndeterminate = running && (st == null || (st.percent == 0 && st.totalBytes <= 0))
-                if (st != null) bar.progress = st.percent
+                bindDownloadBar(v.findViewById(R.id.dlRow), id)
                 resumeBtn.text = if (running) "⏸ Hentikan unduhan" else "⬇ Lanjutkan unduhan (${di.done}/${di.total})"
                 resumeBtn.setOnClickListener {
                     if (Downloads.isRunning(id)) {
                         Downloads.stop(id)
                     } else {
                         val src = Sources.current() ?: return@setOnClickListener
+                        DownloadService.askPermission(this@DownloadActivity)
                         Downloads.start(Comic(di.title, di.url, di.cover), src, di.lang) { msg ->
                             Toast.makeText(this@DownloadActivity, msg, Toast.LENGTH_LONG).show()
                         }
