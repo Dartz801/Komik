@@ -216,9 +216,19 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
-        if (loadedBase != Prefs.baseUrl || tab != 0) {
+        if (loadedBase != Prefs.baseUrl) {
             loadedBase = Prefs.baseUrl
             load(true)
+            return
+        }
+        // Kembali dari halaman detail: jangan mulai dari atas lagi.
+        // Beranda & Situs (dari internet) dibiarkan apa adanya; Favorit/Riwayat/Unduhan
+        // disegarkan tapi posisi gulir dipertahankan.
+        if (tab in 1..3) {
+            val lm = findViewById<RecyclerView>(R.id.list).layoutManager
+            val state = lm?.onSaveInstanceState()
+            load(true)
+            if (state != null) lm.onRestoreInstanceState(state)
         }
     }
 
